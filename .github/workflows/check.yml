@@ -42,4 +42,21 @@ jobs:
             program/target/deploy/index_pool.so
             program/Cargo.lock
           if-no-files-found: error
-      - run: npm run test:chain
+      - name: Verify FIFO settlement on a local validator
+        shell: bash
+        run: |
+          node scripts/local-fixture.mjs
+          solana-test-validator --ledger .local/validator/ledger --bind-address 127.0.0.1 --quiet \
+            --account 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU .local/validator/usdc-account.json \
+            --bpf-program "$(solana-keygen pubkey .local/validator/program.json)" program/target/deploy/index_pool.so \
+            > "$RUNNER_TEMP/validator.log" 2>&1 &
+          validator_pid=$!
+          trap 'kill "$validator_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..45}; do
+            if solana cluster-version --url localhost; then break; fi
+            sleep 1
+          done
+          solana airdrop 3 "$(solana-keygen pubkey .local/validator/authority.json)" --url localhost
+          solana airdrop 3 "$(solana-keygen pubkey .local/validator/oracle.json)" --url localhost
+          ROUND_SECONDS=30 node --env-file=.local/validator/local.env scripts/initialize.mjs
+          node --env-file=.local/validator/local.env tests/validator.integration.mjs

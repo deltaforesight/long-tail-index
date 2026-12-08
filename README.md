@@ -32,7 +32,7 @@ solana program deploy --url devnet --keypair .local/authority.json \
 cp .env.example .env
 ```
 
-`.env`の`PROGRAM_ID`と`POOL_AUTHORITY`に、対応する公開鍵を入れます。CoinGecko APIのプランを使う場合は`COINGECKO_DEMO_API_KEY`または`COINGECKO_PRO_API_KEY`の一方を設定します。SDKは公開エンドポイントでも動作し、APIキーはブラウザに送信されません。
+`.env`の`PROGRAM_ID`と`POOL_AUTHORITY`に、対応する公開鍵を入れます。CoinGecko APIのプランを使う場合は`COINGECKO_DEMO_API_KEY`または`COINGECKO_PRO_API_KEY`の一方を設定します。価格取得は公開エンドポイントでも動作し、APIキーはブラウザに送信されません。
 
 ```sh
 npm run initialize
@@ -57,7 +57,7 @@ Only the configured oracle can publish prices. Trading uses a demo profit multip
 
 - `npm test` checks instruction encoding and transaction size, CoinGecko parsing, and request deduplication.
 - `npm run test:chain` executes the compiled program in LiteSVM with explicitly synthetic prices and test tokens. It covers zero-seed trading, two profitable closes, partial FIFO payments, a second losing close, reward minting, staking and USDC distribution, error recovery, and replay protection.
-- CI builds the frontend and SBF binary and runs both test suites. It publishes the compiled `index_pool.so` artifact from the checked commit.
+- CI builds the frontend and SBF binary, then runs a signed two-trader FIFO and reward-token scenario against a local Solana validator. It publishes the compiled `index_pool.so` for the checked commit.
 
 ### Local live-price smoke test
 

@@ -60,3 +60,12 @@ jobs:
           solana airdrop 3 "$(solana-keygen pubkey .local/validator/oracle.json)" --url localhost
           ROUND_SECONDS=30 node --env-file=.local/validator/local.env scripts/initialize.mjs
           node --env-file=.local/validator/local.env tests/validator.integration.mjs
+      - name: Build the Devnet program
+        run: |
+          npm run build:program:devnet
+          readelf -h program/target/devnet/index_pool.so | grep -E 'Flags: +0x3($|,)'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: index-pool-devnet-sbpf-v3
+          path: program/target/devnet/index_pool.so
+          if-no-files-found: error

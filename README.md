@@ -6,7 +6,7 @@ CoinGeckoの価格で、暗号資産・トークン化株式・ETFを組み合�
 
 ## Devnetで起動
 
-準備するのはNode.js 22、Anza Solana CLI 2.3.13、Rustとcargo-build-sbf（ビルドにplatform-tools v1.56を使用）、DevnetのテストSOLです。Solana CLIとRustの準備は、[Solanaのインストール手順](https://solana.com/developers/docs/intro/installation/dependencies)を参照してください。
+準備するのはNode.js 22、Anza Solana CLI 2.3.13、Rustとcargo-build-sbf（Devnetビルドにplatform-tools v1.57を使用）、DevnetのテストSOLです。Solana CLIとRustの準備は、[Solanaのインストール手順](https://solana.com/developers/docs/intro/installation/dependencies)を参照してください。
 
 ```sh
 npm ci
@@ -14,6 +14,7 @@ npm test
 npm run build
 npm run build:program
 npm run test:chain
+npm run build:program:devnet
 
 mkdir -p .local
 solana-keygen new --no-bip39-passphrase -o .local/authority.json
@@ -28,7 +29,7 @@ solana-keygen pubkey .local/program.json
 
 ```sh
 solana program deploy --url devnet --keypair .local/authority.json \
-  --program-id .local/program.json program/target/deploy/index_pool.so
+  --program-id .local/program.json program/target/devnet/index_pool.so
 cp .env.example .env
 ```
 
@@ -57,7 +58,7 @@ Only the configured oracle can publish prices. Trading uses a demo profit multip
 
 - `npm test` checks instruction encoding and transaction size, CoinGecko parsing, and request deduplication.
 - `npm run test:chain` executes the compiled program in LiteSVM with explicitly synthetic prices and test tokens. It covers zero-seed trading, two profitable closes, partial FIFO payments, a second losing close, reward minting, staking and USDC distribution, error recovery, and replay protection.
-- CI builds the frontend and SBF binary, then runs a signed two-trader FIFO and reward-token scenario against a local Solana validator. It publishes the compiled `index_pool.so` for the checked commit.
+- CI builds the frontend and SBF binary, then runs a signed two-trader FIFO and reward-token scenario against a local Solana validator. It publishes the verified local artifact and a separate sBPF v3 build for Devnet deployments.
 
 ### Local live-price smoke test
 

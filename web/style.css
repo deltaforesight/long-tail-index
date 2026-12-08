@@ -1,0 +1,76 @@
+:root {
+  color-scheme: dark;
+  --bg: #111415; --card: #1a1e1f; --line: #343b3a; --text: #f4f6ee;
+  --muted: #acb6ad; --green: #cee995; --dark-green: #1b2716; --warm: #ffc092;
+  font-family: Inter, system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; }
+a { color: var(--green); text-underline-offset: 3px; }
+header { border-bottom: 1px solid var(--line); }
+.wrap { width: min(1140px, 100% - 40px); margin-inline: auto; }
+.row, .top { display: flex; align-items: center; gap: 12px; }
+.top { min-height: 66px; }
+.brand { text-decoration: none; font-weight: 760; color: var(--text); }
+.network { background: #253028; border-radius: 6px; color: var(--green); padding: 5px 8px; font-size: 12px; }
+#connect { margin-left: auto; }
+.intro { padding: 36px 0 26px; }
+h1 { font-size: clamp(32px, 5vw, 58px); letter-spacing: -.045em; margin: 0 0 9px; line-height: 1.02; }
+h2 { font-size: 18px; letter-spacing: -.015em; margin: 0; }
+p { color: var(--muted); line-height: 1.55; }
+.intro p { margin: 0; max-width: 700px; }
+.layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 16px; align-items: start; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; min-width: 0; }
+.heading, .foot { justify-content: space-between; flex-wrap: wrap; }
+.search { margin: 18px 0 9px; }
+label, legend { color: var(--muted); font-size: 13px; font-weight: 560; }
+.search label, .ticket label[for] { display: block; margin-bottom: 5px; }
+input, select, button { font: inherit; }
+input, select { color: var(--text); background: #16191a; border: 1px solid var(--line); border-radius: 6px; padding: 9px 10px; min-width: 0; }
+.search input { flex: 1; }
+button { cursor: pointer; border-radius: 6px; padding: 9px 12px; }
+button:disabled { cursor: not-allowed; opacity: .5; }
+:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+.quiet { color: var(--text); border: 1px solid #4a534b; background: transparent; }
+.quiet:hover:not(:disabled) { background: #29324b33; border-color: var(--green); }
+.primary { color: var(--dark-green); background: var(--green); border: 1px solid var(--green); font-weight: 760; width: 100%; }
+.scroll { overflow-x: auto; }
+table { width: 100%; min-width: 415px; border-collapse: collapse; }
+th, td { border-bottom: 1px solid var(--line); padding: 11px 6px; text-align: left; vertical-align: middle; }
+th { color: var(--muted); font-size: 12px; font-weight: 650; }
+th:nth-child(2), th:nth-child(3), td:nth-child(2), td:nth-child(3) { text-align: right; font-variant-numeric: tabular-nums; }
+td:nth-child(4) { text-align: right; }
+td input { width: 76px; text-align: right; }
+td strong, td small { display: block; }
+td small { color: var(--muted); font-size: 11px; margin-top: 2px; }
+.foot { color: var(--muted); font-size: 12px; padding-top: 10px; }
+fieldset { border: 0; padding: 0; margin: 17px 0 12px; }
+.seg { display: flex; gap: 8px; margin-top: 5px; }
+.seg label { flex: 1; position: relative; text-align: center; }
+.seg input { position: absolute; opacity: 0; }
+.seg span { display: block; padding: 9px; border-radius: 6px; border: 1px solid var(--line); cursor: pointer; }
+.seg input:checked + span { background: #293328; border-color: var(--green); color: var(--green); }
+.seg input:focus-visible + span { outline: 2px solid var(--green); outline-offset: 3px; }
+.ticket input[type=number], .ticket select { width: 100%; margin-bottom: 11px; }
+.totals { margin: 14px 0; font-variant-numeric: tabular-nums; }
+.totals div { display: flex; justify-content: space-between; gap: 15px; padding: 6px 0; }
+.totals dt { color: var(--muted); }
+.totals dd { margin: 0; text-align: right; }
+.fine, #feedback { font-size: 12px; }
+#feedback { color: var(--green); }
+.position { border-top: 1px solid var(--line); padding: 12px 0; }
+.position-top { justify-content: space-between; flex-wrap: wrap; }
+.position p { margin: 3px 0; }
+#search-results button { margin: 0 7px 7px 0; }
+.staking { grid-column: 1 / -1; }
+.stake-controls { flex-wrap: wrap; }
+.stake-controls input { width: 160px; }
+.warning { color: var(--warm); }
+footer { display: flex; justify-content: space-between; padding: 23px 0; color: var(--muted); font-size: 12px; }
+[hidden] { display: none !important; }
+@media (max-width: 720px) {
+  .wrap { width: calc(100% - 26px); }
+  .layout { grid-template-columns: 1fr; }
+  .card { padding: 15px; }
+  .intro { padding-top: 27px; }
+}

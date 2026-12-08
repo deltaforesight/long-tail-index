@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Custom crypto and tokenized equity indexes settled on Solana Devnet.">
+  <title>Long Tail Index</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <header><div class="wrap top">
+    <a class="brand" href="/">Long Tail Index</a><span class="network" id="network">Solana Devnet</span>
+    <button type="button" id="connect" class="quiet">Connect wallet</button>
+  </div></header>
+  <main class="wrap">
+    <section class="intro">
+      <h1>Trade your own index.</h1>
+      <p>Combine crypto, tokenized stocks, and ETFs in a single long or short. Collateral and settlement use Devnet USDC.</p>
+    </section>
+    <div class="layout">
+      <section class="card builder" aria-labelledby="basket-title">
+        <div class="row heading"><h2 id="basket-title">Index builder</h2><button id="preset" class="quiet" type="button">Use demo basket</button></div>
+        <form id="search" class="search"><label for="query">Find CoinGecko assets</label><div class="row">
+          <input id="query" type="search" maxlength="70" placeholder="Search by name, symbol, or CoinGecko ID" required minlength="2">
+          <button type="submit" class="quiet">Search</button>
+        </div></form>
+        <div id="search-results" aria-live="polite"></div>
+        <div class="scroll"><table><thead><tr><th>Asset</th><th>Price (USD)</th><th>Weight (%)</th><th></th></tr></thead>
+          <tbody id="assets"></tbody></table></div>
+        <div class="row foot"><span id="price-status" role="status">Waiting for CoinGecko prices</span><strong id="weight-total">0%</strong></div>
+      </section>
+      <section class="card ticket" aria-labelledby="ticket-title">
+        <h2 id="ticket-title">Open position</h2>
+        <form id="ticket">
+          <fieldset><legend>Direction</legend><div class="seg">
+            <label><input type="radio" name="side" value="long" checked><span>Long</span></label>
+            <label><input type="radio" name="side" value="short"><span>Short</span></label>
+          </div></fieldset>
+          <label for="margin">Collateral (test USDC)</label>
+          <input id="margin" type="number" value="10" min="1" max="100" step="any" required>
+          <label for="leverage">Leverage</label>
+          <select id="leverage"><option value="1">1×</option><option value="2">2×</option></select>
+          <dl class="totals">
+            <div><dt>Available</dt><dd id="balance">—</dd></div>
+            <div><dt>Maximum profit</dt><dd id="max-profit">9 USDC</dd></div>
+            <div><dt>Maximum loss</dt><dd id="max-loss">10 USDC</dd></div>
+          </dl>
+          <p class="fine">Orders fill at the next eligible price round. Winning profits may wait in the payout queue.</p>
+          <button type="submit" id="open" class="primary" disabled>Open position</button>
+        </form>
+      </section>
+      <section class="card positions" aria-labelledby="positions-title">
+        <div class="row heading"><h2 id="positions-title">Your positions</h2><a id="last-transaction" hidden target="_blank" rel="noopener">View latest transaction</a></div>
+        <p id="feedback" role="status"></p>
+        <div id="positions"><p class="fine">Connect a wallet to see your positions.</p></div>
+      </section>
+      <section class="card overview" aria-labelledby="pool-title">
+        <h2 id="pool-title">Counterparty pool</h2>
+        <dl class="totals">
+          <div><dt>Cash</dt><dd id="cash">—</dd></div>
+          <div><dt>Queued profit</dt><dd id="queued">—</dd></div>
+          <div><dt>Exposure committed</dt><dd id="exposure">—</dd></div>
+        </dl>
+        <p class="fine">Starts at zero USDC. Realized losses pay earlier claims first. There is no guaranteed payment date.</p>
+        <a id="pool-link" hidden target="_blank" rel="noopener">Pool on Solana Explorer</a>
+      </section>
+      <section class="card staking" aria-labelledby="stake-title">
+        <h2 id="stake-title">Rewards</h2>
+        <p class="fine">Realized USDC losses mint tokens. Stakers can claim a share of distributed surplus after eligible liabilities are covered.</p>
+        <dl class="totals">
+          <div><dt>Wallet tokens</dt><dd id="reward">—</dd></div>
+          <div><dt>Staked tokens</dt><dd id="staked">—</dd></div>
+          <div><dt>USDC available to claim</dt><dd id="available">—</dd></div>
+        </dl>
+        <div class="row stake-controls">
+          <input id="stake-amount" type="number" min="0.000001" step="any" placeholder="Token amount" aria-label="Token amount">
+          <button id="stake" class="quiet" type="button" disabled>Stake</button>
+          <button id="unstake" class="quiet" type="button" disabled>Unstake</button>
+          <button id="claim" class="quiet" type="button" disabled>Claim USDC</button>
+        </div>
+      </section>
+    </div>
+    <footer><a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data provided by CoinGecko</a><span>Test assets only</span></footer>
+  </main>
+</body>
+</html>

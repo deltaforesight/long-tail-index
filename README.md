@@ -1,5 +1,60 @@
 # Long Tail Index
 
-CoinGeckoの価格で、暗号資産・トークン化株式・ETFを組み合わせた自作インデックスをSolana Devnetで取引するMVP。
+CoinGeckoの価格で、暗号資産・トークン化株式・ETFを組み合わせた自作インデックスをSolana Devnetで取引するMVP。プールは0 USDCから始まり、トレーダーが確定した損失が先着順の利益支払いと報酬トークンの発行につながります。
 
 [要件定義](docs/requirements.md)
+
+## Devnetで起動
+
+準備するのはNode.js 22、Anza Solana CLI 2.3.13、Rustとcargo-build-sbf、DevnetのテストSOLです。Solana CLIとRustの準備は、[Solanaのインストール手順](https://solana.com/developers/docs/intro/installation/dependencies)を参照してください。
+
+```sh
+npm ci
+npm test
+npm run build
+npm run build:program
+npm run test:chain
+
+mkdir -p .local
+solana-keygen new --no-bip39-passphrase -o .local/authority.json
+solana-keygen new --no-bip39-passphrase -o .local/oracle.json
+solana-keygen new --no-bip39-passphrase -o .local/program.json
+solana-keygen pubkey .local/authority.json
+solana-keygen pubkey .local/oracle.json
+solana-keygen pubkey .local/program.json
+```
+
+このAuthorityとOracleに[DevnetのテストSOL](https://solana.com/developers/cookbook/development/airdrops-and-faucets)を入れます。Authorityはプログラムのデプロイと初回セットアップ、Oracleは価格・決済の送信に使います。取引を試すウォレットには少額のテストSOLと、Circleの[Solana Devnet用USDC](https://faucet.circle.com/)を入れます。プールのUSDCは0のまま始めます。
+
+```sh
+solana program deploy --url devnet --keypair .local/authority.json \
+  --program-id .local/program.json program/target/deploy/index_pool.so
+cp .env.example .env
+```
+
+`.env`の`PROGRAM_ID`と`POOL_AUTHORITY`に、対応する公開鍵を入れます。CoinGecko APIのプランを使う場合は`COINGECKO_DEMO_API_KEY`または`COINGECKO_PRO_API_KEY`の一方を設定します。SDKは公開エンドポイントでも動作し、APIキーはブラウザに送信されません。
+
+```sh
+npm run initialize
+npm start
+```
+
+ブラウザで http://127.0.0.1:4328 を開きます。PhantomまたはSolflareでテストウォレットを接続します。最初はHYPE、BTC、NVDAX、SPCXX、SPYXが入力済みです。銘柄と配分を編集し、ロング・ショート、倍率、担保を指定して署名します。建玉確定後、**Request close**で決済を申し込めます。約定、保留、担保の返還、利益の支払済み・未払い、発行トークンは画面から確認できます。
+
+## How CoinGecko API is used
+
+`/search` discovers listed assets by name or symbol. `/simple/price` supplies USD prices, source timestamps, and 24-hour reported volume for the selected IDs. The browser displays the latest quote. The keeper publishes the first available eligible observations for each five-minute round. A position uses the same immutable on-chain observation as every other position with that asset in the round.
+
+Only prices updated during the round can be published. New entries require every asset to report at least $100,000 in 24-hour volume. An existing position can close when prices are available even if volume falls. Tokenized stocks use their own quoted market price.
+
+## How Solana is used
+
+A program-owned SPL account holds each position's test USDC. User signatures authorize deposits and close requests. The program computes capped PnL, returns the residual margin, creates FIFO profit claims, pays the oldest claim when cash is available, and mints loss rewards. Pool cash, claims, position records, quote times, and the rewards mint can be inspected in Solana Explorer.
+
+Only the configured oracle can publish prices. Trading uses a demo profit multiplier of 90%, 1× or 2× leverage and a 1,000 USDC limit on new unfunded exposure. The keeper does not hold user signing keys. If a timely price is missing, an unused entry is refunded or an existing close request moves to the next round. If the pool receives no new USDC, a queued profit can remain unpaid. The MVP is for test assets.
+
+## Verification
+
+- `npm test` checks instruction encoding and transaction size, CoinGecko parsing, and request deduplication.
+- `npm run test:chain` executes the compiled program in LiteSVM with explicitly synthetic prices and test tokens. It covers zero-seed trading, two profitable closes, partial FIFO payments, a second losing close, reward minting, staking and USDC distribution, error recovery, and replay protection.
+- CI builds the frontend and SBF binary and runs both test suites. It publishes the compiled `index_pool.so` artifact from the checked commit.

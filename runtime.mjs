@@ -1,0 +1,19 @@
+import { readFile } from 'node:fs/promises';
+import { Connection, Keypair, PublicKey, Transaction, sendAndConfirmTransaction } from '@solana/web3.js';
+import { DEVNET_GENESIS } from './chain.mjs';
+
+export const RPC_DEFAULT = 'https://api.devnet.solana.com';
+export const readKeypair = async path => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(await readFile(path, 'utf8'))));
+
+export async function chainConfig(env = process.env) {
+  const url = new URL(env.RPC_URL || RPC_DEFAULT);
+  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !local) throw Error('Use HTTPS for Solana Devnet.');
+  if (!env.PROGRAM_ID || !env.POOL_AUTHORITY) throw Error('Set PROGRAM_ID and POOL_AUTHORITY in .env.');
+  const connection = new Connection(url.href, { commitment: 'confirmed', confirmTransactionInitialTimeout: 40_000 });
+  if (!local && await connection.getGenesisHash() !== DEVNET_GENESIS) throw Error('This MVP requires Solana Devnet.');
+  return {connection, url: url.href, local, program: new PublicKey(env.PROGRAM_ID), authority: new PublicKey(env.POOL_AUTHORITY)};
+}
+
+export const sendFrom = (connection, payer, ...instructions) =>
+  sendAndConfirmTransaction(connection, new Transaction().add(...instructions), [payer], { commitment: 'confirmed' });

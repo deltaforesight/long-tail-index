@@ -1,0 +1,102 @@
+import { activateIx, advanceIx, ata, distributeIx, ensureAta, payIx, publishIx, quoteDeadline,
+  quoteKeys, rawPrice, readClaim, readPool, readPosition, readQuote, refundIx, rewardKey, settleIx,
+  claimKey, SIZE, CASH_BUFFER } from './chain.mjs';
+import { sendFrom } from './runtime.mjs';
+
+export async function fetchPositions(connection, program, pool, owner) {
+  const filters = [{dataSize: SIZE.position}, {memcmp: {offset: 34, bytes: pool.toBase58()}}];
+  if (owner) filters.push({memcmp: {offset: 2, bytes: owner.toBase58()}});
+  const result = await connection.getProgramAccounts(program, {filters});
+  return result.map(({pubkey, account}) => ({key: pubkey, ...readPosition(account.data)}));
+}
+
+export function makeKeeper({ connection, program, pool, payer, market, log = console }) {
+  const mint = rewardKey(program, pool);
+  let running = null;
+  let failure = null;
+  let lastTick = null;
+  let lastTransaction = null;
+  let lastPriceFetch = 0;
+  let working = true;
+
+  async function send(...parts) {
+    if (!working) return;
+    lastTransaction = await sendFrom(connection, payer, ...parts);
+  }
+
+  async function run() {
+    const current = Math.floor(Date.now() / 1000);
+    let settings = readPool((await connection.getAccountInfo(pool)).data);
+    const orders = (await fetchPositions(connection, program, pool))
+      .filter(order => order.status === 0 || order.status === 2)
+      .map(order => ({ ...order, round: order.status === 0 ? order.openRound : order.closeRound }))
+      .filter(order => order.round <= current)
+      .sort((l, r) => l.round - r.round || l.key.toBase58().localeCompare(r.key.toBase58()));
+    const active = orders.filter(order => current <= quoteDeadline(order.round, settings.interval));
+    let quotes = {};
+    if (active.length && current - lastPriceFetch >= 20) {
+      lastPriceFetch = current;
+      const ids = [...new Set(active.flatMap(x => x.assets))].slice(0, 100);
+      try { quotes = await market.prices(ids); } catch (err) { failure = err.message; }
+    }
+    const seen = new Set();
+    for (const order of active) {
+      const keys = await quoteKeys(program, pool, order.assets, order.round);
+      const existing = await connection.getMultipleAccountsInfo(keys);
+      for (const [i, id] of order.assets.entries()) {
+        const quote = quotes[id];
+        const unique = String(order.round) + '/' + id;
+        if (existing[i] || seen.has(unique) || !quote || quote.updated < order.round || quote.updated > current) continue;
+        try {
+          await send(await publishIx(program, pool, payer.publicKey, id, order.round,
+            rawPrice(quote.usd), quote.updated, quote.liquid));
+          seen.add(unique);
+        } catch (err) { failure = String(err.message).split('\n')[0]; }
+      }
+    }
+    for (const order of orders) {
+      try {
+        const keys = await quoteKeys(program, pool, order.assets, order.round);
+        const data = await connection.getMultipleAccountsInfo(keys);
+        const complete = data.every(info => info && (order.status === 2 || readQuote(info.data).liquid));
+        if (complete && order.status === 0) {
+          await send(activateIx(program, pool, order.key, keys));
+        } else if (complete) {
+          settings = readPool((await connection.getAccountInfo(pool)).data);
+          const ix = settleIx(program, pool, payer.publicKey, order.key, order.owner, settings.tail, keys);
+          await send(ensureAta(payer.publicKey, order.owner), ensureAta(payer.publicKey, order.owner, mint), ix);
+        } else if (current > quoteDeadline(order.round, settings.interval)) {
+          if (order.status === 0) {
+            await send(ensureAta(payer.publicKey, order.owner), refundIx(program, pool, order.key, order.owner, keys));
+          } else {
+            await send(advanceIx(program, pool, order.key, keys));
+          }
+        }
+      } catch (err) { failure = String(err.message).split('\n')[0]; }
+    }
+    for (let i = 0; i < 8 && working; i++) {
+      settings = readPool((await connection.getAccountInfo(pool)).data);
+      const cash = BigInt((await connection.getTokenAccountBalance(ata(pool))).value.amount);
+      if (settings.owed === 0n) {
+        if (settings.rewardBudget > 0n && settings.totalStake > 0n && cash > settings.commitment + CASH_BUFFER) {
+          await send(distributeIx(program, pool));
+        }
+        break;
+      }
+      if (cash === 0n) break;
+      const head = readClaim((await connection.getAccountInfo(claimKey(program, pool, settings.head))).data);
+      await send(ensureAta(payer.publicKey, head.owner), payIx(program, pool, settings.head, head.owner));
+    }
+  }
+
+  function tick() {
+    if (!working || running) return running;
+    failure = null;
+    running = run().catch(error => {
+      failure = String(error.message).split('\n')[0];
+      log.warn('Keeper tick failed:', failure);
+    }).finally(() => { running = null; lastTick = Date.now(); });
+    return running;
+  }
+  return {tick, stop() { working = false; }, status: () => ({failure, lastTick, lastTransaction})};
+}

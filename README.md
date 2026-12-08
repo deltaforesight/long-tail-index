@@ -40,7 +40,7 @@ npm run initialize
 npm start
 ```
 
-ブラウザで http://127.0.0.1:4328 を開きます。PhantomまたはSolflareでテストウォレットを接続します。最初はHYPE、BTC、NVDAX、SPCXX、SPYXが入力済みです。銘柄と配分を編集し、ロング・ショート、倍率、担保を指定して署名します。建玉確定後、**Request close**で決済を申し込めます。約定、保留、担保の返還、利益の支払済み・未払い、発行トークンは画面から確認できます。
+ブラウザで http://127.0.0.1:4328 を開きます。PhantomまたはSolflareでテストウォレットを接続します。最初はHYPE、BTC、NVDAX、SPCXX、SPYXが入力済みです。銘柄と配分を編集し、ロング・ショート、倍率、担保を指定して署名します。建玉確定後、**Positions**の**Close**で決済を申し込めます。約定、保留、担保の返還、利益の支払済み・未払い、発行トークンは画面から確認できます。
 
 公開Devnetの稼働先は[プログラム](https://explorer.solana.com/address/G7vU3BzqF5PeTmtyNuS6RFb7yn6X2jZpzaaK7cvLHtUs?cluster=devnet)と[取引プール](https://explorer.solana.com/address/7B81GkBhsvuPa1WsnaL6JiTUBForSc49emg3ejBDM29Y?cluster=devnet)です。デプロイと取引検証の記録は[進捗Issue](https://github.com/deltaforesight/long-tail-index/issues/1)にまとめます。
 

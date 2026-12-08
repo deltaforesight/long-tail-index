@@ -62,26 +62,36 @@ try {
 
   await page.goto(origin);
   await waitText('#network', 'Local validator');
-  assert.equal(await page.getByRole('button', {name: 'Open position', exact: true}).isEnabled(), false);
-  await page.getByRole('button', {name: 'Connect wallet', exact: true}).click();
+  await waitText('#order-label', 'Connect wallet');
+  await page.locator('#open').click();
   await waitText('#balance', '5 USDC');
+  await page.getByRole('button', {name: 'Replace asset', exact: true}).click();
+  assert.equal(await page.getByLabel('Replace', {exact: true}).inputValue(), 'sp500-xstock');
   await page.getByLabel('Find CoinGecko assets').fill('solana');
-  await page.getByRole('button', {name: 'Search', exact: true}).click();
-  await page.getByRole('button', {name: 'Remove SPYX', exact: true}).click();
   await page.getByRole('button', {name: 'SOL · Solana', exact: true}).click();
-  await page.getByLabel('SOL weight', {exact: true}).fill('15');
+  assert.equal(await page.getByLabel('SOL weight', {exact: true}).inputValue(), '15');
   await waitText('#weight-total', '100%');
-  await page.getByRole('button', {name: 'Use demo basket', exact: true}).click();
+  await page.getByRole('button', {name: 'Remove SOL', exact: true}).click();
+  await waitText('#asset-count', '4 assets');
+  await waitText('#weight-total', '100%');
+  await page.getByRole('button', {name: 'Add asset', exact: true}).click();
+  await page.getByRole('button', {name: /^SPYX ·/}).click();
+  await page.getByRole('button', {name: 'Equal weight', exact: true}).click();
+  assert.equal(await page.getByLabel('BTC weight', {exact:true}).inputValue(), '20');
+  await page.getByRole('button', {name: 'Reset demo index', exact: true}).click();
   await page.getByLabel('HYPE weight', {exact:true}).fill('21');
   await waitText('#weight-total', '101%');
+  await waitText('#order-label', 'Set weights to 100%');
   assert.equal(await page.locator('#open').isEnabled(), false);
   await page.getByLabel('BTC weight', {exact:true}).fill('29');
   await waitText('#weight-total', '100%');
   await page.getByRole('radio', {name: 'Short', exact: true}).check();
-  await page.getByLabel('Leverage').selectOption('2');
-  await page.getByLabel('Collateral (test USDC)', {exact: true}).fill('1');
-  await waitText('#max-profit', '0.9 USDC');
-  await waitText('#max-loss', '1 USDC');
+  await page.getByRole('radio', {name: '2×', exact: true}).check();
+  await page.getByRole('button', {name: 'Max', exact: true}).click();
+  assert.equal(await page.getByLabel('Collateral', {exact: true}).inputValue(), '5');
+  await page.locator('[data-margin="1"]').click();
+  await waitText('#size', '2 USDC');
+  await waitText('#order-label', 'Open short');
 
   await page.locator('#open').click({timeout: 45000});
   try {
@@ -90,14 +100,14 @@ try {
     const feedback = await page.locator('#feedback').textContent();
     throw new Error(`Collateral was not locked. ${feedback || 'No message in the trade ticket.'}`, {cause: error});
   }
-  await page.getByRole('button', {name: 'Request close', exact: true}).waitFor({timeout: roundMs * 2 + 45000});
+  await page.getByRole('button', {name: 'Close', exact: true}).waitFor({timeout: roundMs * 2 + 45000});
   const entry = (await getView()).positions[0];
   assert.equal(entry.status, 1);
   assert.equal(entry.long, false);
   assert.equal(entry.leverage, 2);
   assert.deepEqual(entry.weights, [2100, 2900, 2000, 1500, 1500]);
   assert.equal(BigInt(entry.margin), margin);
-  await page.getByRole('button', {name: 'Request close', exact: true}).click();
+  await page.getByRole('button', {name: 'Close', exact: true}).click();
   await page.getByText('Settled', {exact: true}).waitFor({timeout: roundMs * 4 + 45000});
   const settled = await getView();
   const position = settled.positions[0];
@@ -108,11 +118,11 @@ try {
   assert.equal(BigInt(settled.units), remaining);
   const format = value => new Intl.NumberFormat('en-US', {maximumFractionDigits:6}).format(Number(value) / 1_000_000) + ' USDC';
   await waitText('#balance', format(remaining));
-  assert.ok(await page.getByText(`Returned ${format(position.returned)}`, {exact:false}).isVisible());
+  assert.ok(await page.getByText(`Returned ${format(position.returned)}`, {exact:true}).isVisible());
 
   await page.setViewportSize({width: 390, height: 844});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
-  assert.ok(await page.getByRole('heading', {name: 'Your positions'}).isVisible());
+  assert.ok(await page.getByRole('heading', {name: 'Positions'}).isVisible());
   assert.deepEqual(pageErrors, []);
   console.log(JSON.stringify({owner, position: position.key, before: String(collateral),
     afterDebit: String(collateral - margin), returned: position.returned, afterSettlement: settled.units,

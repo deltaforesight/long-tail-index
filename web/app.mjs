@@ -1,5 +1,5 @@
 import { Connection, PublicKey, Transaction } from '@solana/web3.js';
-import { ata, claimRewardsIx, closeIx, ensureAta, fixedUnits, openIx, positionKey, PRESET,
+import { claimRewardsIx, closeIx, ensureAta, fixedUnits, openIx, positionKey, PRESET,
   PRICE_UNIT, rewardKey, stakeIx, SUPPLY_UNIT } from '../chain.mjs';
 
 const $ = id => document.getElementById(id);
@@ -118,6 +118,14 @@ function renderPositions() {
     header.append(element('strong', (position.long ? 'Long' : 'Short') + ' ' + position.leverage + '× · ' + symbols),
       element('span', stages[position.status]));
     box.append(header);
+    const link = explorer('address', position.key);
+    if (link) {
+      const details = element('a', 'On-chain position', 'fine');
+      details.href = link;
+      details.target = '_blank';
+      details.rel = 'noopener';
+      box.append(details);
+    }
     box.append(element('p', 'Collateral ' + usd(position.margin), 'fine'));
     if (position.status === 0 || position.status === 2) {
       box.append(element('p', 'Price round ' + date(position.status === 0 ? position.openRound : position.closeRound), 'fine'));

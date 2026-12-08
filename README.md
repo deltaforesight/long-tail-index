@@ -58,3 +58,26 @@ Only the configured oracle can publish prices. Trading uses a demo profit multip
 - `npm test` checks instruction encoding and transaction size, CoinGecko parsing, and request deduplication.
 - `npm run test:chain` executes the compiled program in LiteSVM with explicitly synthetic prices and test tokens. It covers zero-seed trading, two profitable closes, partial FIFO payments, a second losing close, reward minting, staking and USDC distribution, error recovery, and replay protection.
 - CI builds the frontend and SBF binary and runs both test suites. It publishes the compiled `index_pool.so` artifact from the checked commit.
+
+### Local live-price smoke test
+
+The validator fixture writes throwaway test wallets and a mint account inside `.local/validator`. It places a test-only USDC mint at the Devnet USDC address on the local ledger and uses the same program and market keeper.
+
+```sh
+node scripts/local-fixture.mjs
+solana-test-validator --ledger .local/validator/ledger \
+  --account 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU .local/validator/usdc-account.json \
+  --bpf-program "$(solana-keygen pubkey .local/validator/program.json)" program/target/deploy/index_pool.so
+```
+
+In another terminal, fund the fixture's fee payers, then run the keeper.
+
+```sh
+solana airdrop 2 "$(solana-keygen pubkey .local/validator/authority.json)" --url localhost
+solana airdrop 2 "$(solana-keygen pubkey .local/validator/oracle.json)" --url localhost
+node --env-file=.local/validator/local.env scripts/initialize.mjs
+npm run build
+node --env-file=.local/validator/local.env server.mjs
+```
+
+With that server running, execute `node --env-file=.local/validator/local.env scripts/smoke.mjs` in a third terminal. It submits a five-asset order with live CoinGecko prices, requests a close, and checks the resulting token balance. On Devnet the same script can use an isolated `SMOKE_KEYPAIR` and draw a small amount of test USDC from the funded authority wallet.

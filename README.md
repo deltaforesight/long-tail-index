@@ -43,7 +43,7 @@ npm start
 
 ## How CoinGecko API is used
 
-`/search` discovers listed assets by name or symbol. `/simple/price` supplies USD prices, source timestamps, and 24-hour reported volume for the selected IDs. The browser displays the latest quote. The keeper publishes the first available eligible observations for each five-minute round. A position uses the same immutable on-chain observation as every other position with that asset in the round.
+`/search` discovers listed assets by name or symbol. `/simple/price` supplies USD prices, source timestamps, and 24-hour reported volume for the selected IDs. The browser displays the latest quote. If a quote predates its round, the keeper checks CoinGecko's `/coins/markets` endpoint for a newer observation. It still publishes only prices whose source timestamps qualify for that round. A position uses the same immutable on-chain observation as every other position with that asset in the round.
 
 Only prices updated during the round can be published. New entries require every asset to report at least $100,000 in 24-hour volume. An existing position can close when prices are available even if volume falls. Tokenized stocks use their own quoted market price.
 

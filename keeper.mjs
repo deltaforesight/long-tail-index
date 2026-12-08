@@ -39,7 +39,7 @@ export function makeKeeper({ connection, program, pool, payer, market, log = con
       lastPriceFetch = current;
       const ids = [...new Set(active.flatMap(x => x.assets))].slice(0, 100);
       try {
-        quotes = await market.prices(ids);
+        quotes = await market.prices(ids, Math.max(...active.map(order => order.round)));
         latestSources = Object.fromEntries(Object.entries(quotes).map(([id, quote]) => [id, quote.updated]));
       } catch (err) {
         failure = 'CoinGecko is temporarily unavailable.';

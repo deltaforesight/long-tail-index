@@ -38,7 +38,7 @@ test('CoinGecko queries by ID and keeps its timestamp and liquidity gate', async
   assert.equal(request.url.searchParams.get('ids'), ids.join(','));
   assert.equal(request.url.searchParams.get('vs_currencies'), 'usd');
   assert.equal(request.options.headers['x-cg-demo-api-key'], 'fixture');
-  assert.deepEqual(result.bitcoin, {usd:50000,updated:1200,volume:1e7,liquid:true});
+  assert.deepEqual(result.bitcoin, {usd:50000,updated:1200,volume:1e7,liquid:true,endpoint:'simple/price'});
   assert.equal(result['spacex-xstocks'].liquid, false);
   assert.equal(result['sp500-xstock'], undefined);
   await assert.rejects(cg.prices(['@selected']), /Invalid/);
@@ -56,4 +56,21 @@ test('concurrent market requests share one attempt and can retry a failure', asy
   assert.equal(count, 1);
   assert.deepEqual(await Promise.all([cached('bitcoin'),cached('bitcoin')]), ['market','market']);
   assert.equal(count, 2);
+});
+
+test('a round only replaces an observation with a newer CoinGecko timestamp', async () => {
+  const cg = coingecko({}, async url => Response.json(url.pathname.endsWith('/coins/markets') ? [
+    {id:'bitcoin',current_price:60000,last_updated:'2026-12-08T09:00:20Z',total_volume:1000000},
+    {id:'hyperliquid',current_price:20,last_updated:'2026-12-08T08:59:00Z',total_volume:1000000}
+  ] : {
+    bitcoin:{usd:50000,last_updated_at:1796720350,usd_24h_vol:1000000},
+    hyperliquid:{usd:30,last_updated_at:1796720350,usd_24h_vol:1000000}
+  }));
+  const minimum=Date.parse('2026-12-08T09:00:00Z')/1000;
+  const round = await cg.prices(['bitcoin','hyperliquid'],minimum);
+  assert.equal(round.bitcoin.endpoint,'coins/markets');
+  assert.equal(round.bitcoin.usd,60000);
+  assert.ok(round.bitcoin.updated >= minimum);
+  assert.equal(round.hyperliquid.endpoint,'simple/price');
+  assert.equal(round.hyperliquid.usd,30);
 });

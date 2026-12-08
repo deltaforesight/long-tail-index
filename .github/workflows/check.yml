@@ -35,7 +35,6 @@ jobs:
           tar -xjf "$RUNNER_TEMP/agave.tar.bz2" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/solana-release/bin" >> "$GITHUB_PATH"
       - run: npm run build:program
-      - run: npm run test:chain
       - uses: actions/upload-artifact@v4
         with:
           name: index-pool-sbf
@@ -43,3 +42,4 @@ jobs:
             program/target/deploy/index_pool.so
             program/Cargo.lock
           if-no-files-found: error
+      - run: npm run test:chain

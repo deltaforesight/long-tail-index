@@ -6,7 +6,7 @@ CoinGeckoの価格で、暗号資産・トークン化株式・ETFを組み合�
 
 ## Devnetで起動
 
-準備するのはNode.js 22、Anza Solana CLI 2.3.13、Rustとcargo-build-sbf、DevnetのテストSOLです。Solana CLIとRustの準備は、[Solanaのインストール手順](https://solana.com/developers/docs/intro/installation/dependencies)を参照してください。
+準備するのはNode.js 22、Anza Solana CLI 2.3.13、Rustとcargo-build-sbf（ビルドにplatform-tools v1.56を使用）、DevnetのテストSOLです。Solana CLIとRustの準備は、[Solanaのインストール手順](https://solana.com/developers/docs/intro/installation/dependencies)を参照してください。
 
 ```sh
 npm ci

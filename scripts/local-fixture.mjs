@@ -33,7 +33,7 @@ const env = {
   AUTHORITY_KEYPAIR:authority.file,
   ORACLE_KEYPAIR:oracle.file,
   SMOKE_KEYPAIR:trader.file,
-  ROUND_SECONDS:60
+  ROUND_SECONDS:120
 };
 await writeFile(resolve(dir,'local.env'), Object.entries(env).map(([key,value]) => key+'='+JSON.stringify(value)).join('\n')+'\n');
 console.log(JSON.stringify({program:env.PROGRAM_ID,authority:env.POOL_AUTHORITY,oracle:oracle.key.publicKey.toBase58(),trader:trader.key.publicKey.toBase58()}));

@@ -17,6 +17,7 @@ export function makeKeeper({ connection, program, pool, payer, market, log = con
   let lastTick = null;
   let lastTransaction = null;
   let lastPriceFetch = 0;
+  let latestSources = {};
   let working = true;
 
   async function send(...parts) {
@@ -37,7 +38,13 @@ export function makeKeeper({ connection, program, pool, payer, market, log = con
     if (active.length && current - lastPriceFetch >= 20) {
       lastPriceFetch = current;
       const ids = [...new Set(active.flatMap(x => x.assets))].slice(0, 100);
-      try { quotes = await market.prices(ids); } catch (err) { failure = err.message; }
+      try {
+        quotes = await market.prices(ids);
+        latestSources = Object.fromEntries(Object.entries(quotes).map(([id, quote]) => [id, quote.updated]));
+      } catch (err) {
+        failure = 'CoinGecko is temporarily unavailable.';
+        log.warn('CoinGecko refresh failed:', err.message);
+      }
     }
     const seen = new Set();
     for (const order of active) {
@@ -51,7 +58,10 @@ export function makeKeeper({ connection, program, pool, payer, market, log = con
           await send(await publishIx(program, pool, payer.publicKey, id, order.round,
             rawPrice(quote.usd), quote.updated, quote.liquid));
           seen.add(unique);
-        } catch (err) { failure = String(err.message).split('\n')[0]; }
+        } catch (err) {
+          failure = 'A CoinGecko observation could not be published.';
+          log.warn('Quote publication failed:', id, order.round, String(err.message).split('\n')[0]);
+        }
       }
     }
     for (const order of orders) {
@@ -72,7 +82,10 @@ export function makeKeeper({ connection, program, pool, payer, market, log = con
             await send(advanceIx(program, pool, order.key, keys));
           }
         }
-      } catch (err) { failure = String(err.message).split('\n')[0]; }
+      } catch (err) {
+        failure = 'An order could not be processed yet.';
+        log.warn('Order processing failed:', order.key.toBase58(), String(err.message).split('\n')[0]);
+      }
     }
     for (let i = 0; i < 8 && working; i++) {
       settings = readPool((await connection.getAccountInfo(pool)).data);
@@ -93,10 +106,10 @@ export function makeKeeper({ connection, program, pool, payer, market, log = con
     if (!working || running) return running;
     failure = null;
     running = run().catch(error => {
-      failure = String(error.message).split('\n')[0];
-      log.warn('Keeper tick failed:', failure);
+      failure = 'The Solana keeper is temporarily unavailable.';
+      log.warn('Keeper tick failed:', String(error.message).split('\n')[0]);
     }).finally(() => { running = null; lastTick = Date.now(); });
     return running;
   }
-  return {tick, stop() { working = false; }, status: () => ({failure, lastTick, lastTransaction})};
+  return {tick, stop() { working = false; }, status: () => ({failure, lastTick, lastTransaction, latestSources})};
 }

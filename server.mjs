@@ -18,7 +18,7 @@ if (!readPool(poolInfo.data).oracle.equals(payer.publicKey)) throw Error('ORACLE
 const market = coingecko();
 const prices = cacheAsync(key => market.prices(key.split(',')), 18000);
 const search = cacheAsync(query => market.search(query), 60_000);
-const keeper = makeKeeper({ connection, program, pool, payer, market: { prices: ids => prices([...ids].sort().join(',')) } });
+const keeper = makeKeeper({ connection, program, pool, payer, market });
 const poll = setInterval(keeper.tick, 10_000);
 void keeper.tick();
 

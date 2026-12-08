@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createMintToInstruction, createTransferInstruction } from '@solana/spl-token';
 import { SystemProgram } from '@solana/web3.js';
-import { ata, claimKey, closeIx, ensureAta, fixedUnits, NO_CLAIM, openIx, poolKey, positionKey, PRESET, readClaim, readPosition, USDC } from '../chain.mjs';
+import { ata, claimKey, closeIx, ensureAta, fixedUnits, NO_CLAIM, openIx, poolKey, positionKey, PRESET, readClaim, readPool, readPosition, USDC } from '../chain.mjs';
 import { chainConfig, readKeypair, sendFrom } from '../runtime.mjs';
 import { coingecko } from '../market.mjs';
 
@@ -13,10 +13,11 @@ const sponsor = await readKeypair(process.env.AUTHORITY_KEYPAIR || '.local/autho
 assert.equal(sponsor.publicKey.toBase58(),authority.toBase58());
 const mode = local ? 'local validator' : 'Devnet';
 const owner = user.publicKey;
+const poolState = readPool((await connection.getAccountInfo(pool)).data);
 const nonce = BigInt(Date.now());
 const margin = fixedUnits('1');
 
-async function waitFor(name, read, ready, seconds = 260) {
+async function waitFor(name, read, ready, seconds = poolState.interval * 3 + 150) {
   const until = Date.now() + seconds * 1000;
   while (Date.now() < until) {
     const result = await read();
@@ -48,6 +49,7 @@ const position = positionKey(program,pool,owner,nonce);
 const opening = await sendFrom(connection,user,ensureAta(owner,position),openIx(program,pool,owner,
   {nonce,margin,leverage:1,long:true,legs:PRESET}));
 assert.equal(await balance(),initial-margin);
+console.log('Open requested:', opening);
 const read = async () => {
   const account = await connection.getAccountInfo(position);
   return account ? readPosition(account.data) : null;
@@ -55,6 +57,7 @@ const read = async () => {
 const entry = await waitFor('entry',read,x=>x?.status===1||x?.status===4);
 assert.equal(entry.status,1,'The entry round expired before all prices arrived.');
 const closing = await sendFrom(connection,user,closeIx(program,pool,owner,position));
+console.log('Close requested:', closing);
 const final = await waitFor('settlement',read,x=>x?.status===3);
 const claim = final.claim === NO_CLAIM ? null
   : readClaim((await connection.getAccountInfo(claimKey(program,pool,final.claim))).data);

@@ -256,7 +256,7 @@ $('ticket').onsubmit = event => {
   void transact(() => {
     const margin = fixedUnits($('margin').value);
     if (margin < SUPPLY_UNIT || margin > 100n * SUPPLY_UNIT) throw Error('Enter 1–100 test USDC.');
-    if (BigInt(state?.units ?? '0') < margin) throw Error('Add test USDC to this wallet on Devnet.');
+    if (BigInt(state?.units ?? '0') < margin) throw Error(config.local ? 'Add local test USDC to this wallet.' : 'Add test USDC to this wallet on Devnet.');
     let nonce = crypto.getRandomValues(new BigUint64Array(1))[0];
     const position = positionKey(config.program, config.pool, wallet, nonce);
     const long = new FormData($('ticket')).get('side') === 'long';
@@ -280,7 +280,10 @@ try {
   const settings = await api('/api/config');
   Object.assign(config,{ program:new PublicKey(settings.program), pool:new PublicKey(settings.pool),
     mint:new PublicKey(settings.mint), local:settings.local });
-  if (config.local) $('network').textContent = 'Local validator';
+  if (config.local) {
+    $('network').textContent = 'Local validator';
+    $('settlement-asset').textContent = 'local test USDC';
+  }
   const link = explorer('address', config.pool.toBase58());
   if (link) { $('pool-link').href = link; $('pool-link').hidden = false; }
   await refresh();

@@ -2,7 +2,7 @@
 
 CoinGeckoの価格で、暗号資産・トークン化株式・ETFを組み合わせた自作インデックスをSolana Devnetで取引するMVP。プールは0 USDCから始まり、トレーダーが確定した損失が先着順の利益支払いと報酬トークンの発行につながります。
 
-[要件定義](docs/requirements.md)
+[要件定義](docs/requirements.md) · [ローカル検証とDevnetデプロイの進捗](https://github.com/deltaforesight/long-tail-index/issues/1)
 
 ## Devnetで起動
 
@@ -60,7 +60,7 @@ Only the configured oracle can publish prices. Trading uses a demo profit multip
 - `npm run test:chain` executes the compiled program in LiteSVM with explicitly synthetic prices and test tokens. It covers zero-seed trading, two profitable closes, partial FIFO payments, a second losing close, reward minting, staking and USDC distribution, error recovery, and replay protection.
 - CI builds the frontend and SBF binary, then runs a signed two-trader FIFO and reward-token scenario against a local Solana validator. It publishes the verified local artifact and a separate sBPF v3 build for Devnet deployments.
 
-### Local live-price smoke test
+### Local live-price tests
 
 The validator fixture writes throwaway test wallets and a mint account inside `.local/validator`. It places a test-only USDC mint at the Devnet USDC address on the local ledger and uses the same program and market keeper.
 
@@ -80,5 +80,7 @@ node --env-file=.local/validator/local.env scripts/initialize.mjs
 npm run build
 node --env-file=.local/validator/local.env server.mjs
 ```
+
+Google Chromeをインストールしている環境では、サーバーの起動後に `npm run test:browser` を実行できます。別のChromiumを使う場合は、その実行ファイルを `BROWSER_EXECUTABLE` で指定できます。テストは使い捨てウォレットで実際に署名し、銘柄検索・配分変更・建玉・決済・残高表示をブラウザー上で確認します。CoinGeckoの価格更新間隔によっては完了まで数分かかります。
 
 With that server running, execute `node --env-file=.local/validator/local.env scripts/smoke.mjs` in a third terminal. It submits a five-asset order with live CoinGecko prices, requests a close, and checks the resulting token balance. On Devnet the same script can use an isolated `SMOKE_KEYPAIR` and draw a small amount of test USDC from the funded authority wallet.

@@ -12,6 +12,10 @@ export const LIQUIDITY_MIN = 100_000;
 export const MAX_EXPOSURE = 1000n * SUPPLY_UNIT;
 export const CASH_BUFFER = SUPPLY_UNIT;
 export const REWARD_SCALE = 1_000_000_000_000n;
+export const MARGIN_MIN = SUPPLY_UNIT;
+export const MARGIN_MAX = 100n * SUPPLY_UNIT;
+export const PROFIT_SHARE = 0.9;
+export const QUOTE_WINDOW = 120;
 
 export const PRESET = [
   { id: 'hyperliquid', symbol: 'HYPE', name: 'Hyperliquid', weight: 2000 },
@@ -22,7 +26,9 @@ export const PRESET = [
 ];
 
 export const coinIdValid = id => typeof id === 'string' && /^[a-z0-9_.-]{1,64}$/.test(id);
-export const quoteDeadline = (round, interval) => round + Math.min(interval - 1, 120);
+export const quoteDeadline = (round, interval) => round + Math.min(interval - 1, QUOTE_WINDOW);
+export const nextRound = (now, interval) => (Math.floor(now / interval) + 1) * interval;
+export const maxProfit = margin => BigInt(margin) * 9n / 10n;
 const pda = (program, ...seeds) => PublicKey.findProgramAddressSync(seeds, program)[0];
 const bytes = n => Buffer.from([Number(n)]);
 function u16(n) {
@@ -159,6 +165,21 @@ export function readQuote(data) {
 export function readStake(data) {
   const r = new Reader(data, 6, SIZE.stake);
   return { pool: r.key(), owner: r.key(), amount: r.u64(), checkpoint: r.u128(), accrued: r.u64() };
+}
+// Mirrors `pnl` in program/src/lib.rs term for term (same order of operations, same truncation),
+// so an estimate made from published prices equals what the program settles.
+export function settlePnl({ entry, exit, weights, margin, leverage, long }) {
+  const clamp = (value, limit) => value > limit ? limit : value < -limit ? -limit : value;
+  let weighted = 0n;
+  for (let i = 0; i < weights.length; i++) {
+    const start = BigInt(entry[i]);
+    weighted += (BigInt(exit[i]) - start) * 1_000_000_000n * BigInt(weights[i]) / start;
+  }
+  const scale = 10_000_000_000_000n;
+  const collateral = BigInt(margin);
+  const raw = collateral * BigInt(leverage) * (long ? 1n : -1n) * clamp(weighted, scale) / scale;
+  const bounded = clamp(raw, collateral);
+  return bounded > 0n ? bounded * 9n / 10n : bounded;
 }
 export function rawPrice(quote) {
   if (!Number.isFinite(quote) || quote <= 0 || quote > 100_000_000) return 0n;

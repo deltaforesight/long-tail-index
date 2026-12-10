@@ -1,8 +1,10 @@
+// Drives the real page in Chrome against a local validator: an extension-style wallet opens,
+// closes and settles a custom index, then a fresh visitor tries the demo wallet and the faucet.
 import assert from 'node:assert/strict';
 import { createMintToInstruction } from '@solana/spl-token';
-import { Keypair, SystemProgram, Transaction } from '@solana/web3.js';
+import { Keypair, PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
 import { chromium } from 'playwright-core';
-import { ata, ensureAta, fixedUnits, poolKey, readPool, USDC } from '../chain.mjs';
+import { ata, ensureAta, fixedUnits, poolKey, readPool, settlePnl, USDC } from '../chain.mjs';
 import { chainConfig, readKeypair, sendFrom } from '../runtime.mjs';
 
 const { connection, program, authority, local } = await chainConfig();
@@ -11,6 +13,7 @@ const origin = `http://127.0.0.1:${Number(process.env.PORT || 4328)}`;
 const config = await fetch(`${origin}/api/config`).then(r => r.json());
 const pool = poolKey(program, authority);
 assert.deepEqual([config.local, config.program, config.pool], [true, program.toBase58(), pool.toBase58()]);
+assert.ok(config.faucet, 'The local server should offer the demo faucet.');
 const roundMs = readPool((await connection.getAccountInfo(pool)).data).interval * 1000;
 const sponsor = await readKeypair(process.env.AUTHORITY_KEYPAIR);
 const trader = Keypair.generate();
@@ -25,10 +28,19 @@ const launch = process.env.BROWSER_EXECUTABLE
   ? { executablePath: process.env.BROWSER_EXECUTABLE }
   : { channel: 'chrome' };
 const browser = await chromium.launch(launch);
+const format = value => new Intl.NumberFormat('en-US', {maximumFractionDigits:6}).format(Number(value) / 1_000_000) + ' USDC';
+const watch = page => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  return errors;
+};
+const waiter = page => (selector, expected, timeout = 20000) => page.waitForFunction(
+  ({selector, expected}) => document.querySelector(selector)?.textContent.trim() === expected,
+  {selector, expected}, {timeout});
+
 try {
   const page = await browser.newPage({ viewport: {width: 1280, height: 900} });
-  const pageErrors = [];
-  page.on('pageerror', error => pageErrors.push(error.message));
+  const pageErrors = watch(page);
   let signedCount = 0;
   await page.exposeFunction('signLocalTestTransaction', bytes => {
     const tx = Transaction.from(Buffer.from(bytes));
@@ -50,10 +62,7 @@ try {
       },
     }};
   }, owner);
-
-  const waitText = (selector, expected, timeout = 20000) => page.waitForFunction(
-    ({selector, expected}) => document.querySelector(selector)?.textContent.trim() === expected,
-    {selector, expected}, {timeout});
+  const waitText = waiter(page);
   const getView = async () => {
     const response = await fetch(`${origin}/api/view?wallet=${owner}`);
     assert.ok(response.ok);
@@ -64,7 +73,10 @@ try {
   await waitText('#network', 'Local validator');
   await waitText('#order-label', 'Connect wallet');
   await page.locator('#open').click();
+  await page.locator('#wallet-options button', {hasText: 'Phantom'}).click();
   await waitText('#balance', '5 USDC');
+
+  // Build: replace, remove, add and reweight assets.
   await page.getByRole('button', {name: 'Replace asset', exact: true}).click();
   assert.equal(await page.getByLabel('Replace', {exact: true}).inputValue(), 'sp500-xstock');
   await page.getByLabel('Find CoinGecko assets').fill('solana');
@@ -85,20 +97,27 @@ try {
   assert.equal(await page.locator('#open').isEnabled(), false);
   await page.getByLabel('BTC weight', {exact:true}).fill('29');
   await waitText('#weight-total', '100%');
+
+  // The backtest follows the index, and the risk box states the caps before anything is signed.
+  await page.waitForFunction(() => /%$/.test(document.querySelector('#stat-return')?.textContent ?? '')
+    && document.querySelectorAll('#chart svg path').length > 2, null, {timeout: 120000});
   await page.getByRole('radio', {name: 'Short', exact: true}).check();
   await page.getByRole('radio', {name: '2×', exact: true}).check();
-  await page.getByRole('button', {name: 'Max', exact: true}).click();
+  await page.getByRole('button', {name: 'Max collateral', exact: true}).click();
   assert.equal(await page.getByLabel('Collateral', {exact: true}).inputValue(), '5');
   await page.locator('[data-margin="1"]').click();
   await waitText('#size', '2 USDC');
+  await waitText('#max-loss', '−1 USDC');
+  await waitText('#max-profit', '+0.9 USDC');
+  await waitText('#max-loss-at', 'if the index rises 50%');
   await waitText('#order-label', 'Open short');
 
   await page.locator('#open').click({timeout: 45000});
   try {
     await waitText('#balance', '4 USDC');
   } catch (error) {
-    const feedback = await page.locator('#feedback').textContent();
-    throw new Error(`Collateral was not locked. ${feedback || 'No message in the trade ticket.'}`, {cause: error});
+    const feedback = await page.locator('#toasts').textContent();
+    throw new Error(`Collateral was not locked. ${feedback || 'No message on the page.'}`, {cause: error});
   }
   await page.getByRole('button', {name: 'Close', exact: true}).waitFor({timeout: roundMs * 2 + 45000});
   const entry = (await getView()).positions[0];
@@ -108,25 +127,48 @@ try {
   assert.deepEqual(entry.weights, [2100, 2900, 2000, 1500, 1500]);
   assert.equal(BigInt(entry.margin), margin);
   await page.getByRole('button', {name: 'Close', exact: true}).click();
-  await page.getByText('Settled', {exact: true}).waitFor({timeout: roundMs * 4 + 45000});
+  await page.locator('.status-badge', {hasText: 'Settled'}).waitFor({timeout: roundMs * 4 + 45000});
   const settled = await getView();
   const position = settled.positions[0];
   assert.equal(position.status, 3);
   assert.ok(position.exit.every(price => BigInt(price) > 0n));
   assert.equal(signedCount, 2);
+  const realized = BigInt(position.returned) - margin + BigInt(position.profit);
+  assert.equal(realized, settlePnl(position), 'The settled amount should equal the estimate from the published prices.');
   const remaining = collateral - margin + BigInt(position.returned) + BigInt(position.claim?.paid ?? 0);
   assert.equal(BigInt(settled.units), remaining);
-  const format = value => new Intl.NumberFormat('en-US', {maximumFractionDigits:6}).format(Number(value) / 1_000_000) + ' USDC';
   await waitText('#balance', format(remaining));
-  assert.ok(await page.getByText(`Returned ${format(position.returned)}`, {exact:true}).isVisible());
+  await page.locator('.position-details summary').first().click();
+  assert.ok(await page.locator('.settlement dd', {hasText: format(position.returned)}).first().isVisible());
+  assert.ok(await page.locator('.leg-table tfoot', {hasText: 'Index move'}).isVisible());
 
   await page.setViewportSize({width: 390, height: 844});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
   assert.ok(await page.getByRole('heading', {name: 'Positions'}).isVisible());
   assert.deepEqual(pageErrors, []);
+
+  // A visitor without an extension: the demo wallet is funded by the faucet and can start from a CoinGecko ranking.
+  const visitor = await (await browser.newContext({ viewport: {width: 1280, height: 900} })).newPage();
+  const visitorErrors = watch(visitor);
+  const visitorText = waiter(visitor);
+  await visitor.goto(origin);
+  await visitor.locator('#connect').click();
+  await visitor.locator('#wallet-options button', {hasText: 'Demo wallet'}).click();
+  await visitorText('#balance', format(config.faucet.usdc), 45000);
+  await visitorText('#order-label', 'Open long', 60000);
+  const demo = (await visitor.locator('#connect').getAttribute('aria-label')).replace('Wallet ', '');
+  assert.ok(await connection.getBalance(new PublicKey(demo)) >= config.faucet.sol);
+  await visitor.locator('#themes .chip', {hasText: 'Trending'}).click();
+  await visitor.waitForFunction(() => /Trending: top \d/.test(document.querySelector('#toasts')?.textContent ?? ''), null, {timeout: 45000});
+  await visitorText('#weight-total', '100%');
+  const count = Number((await visitor.locator('#asset-count').textContent()).split(' ')[0]);
+  assert.ok(count >= 2 && count <= 5);
+  assert.deepEqual(visitorErrors, []);
+
   console.log(JSON.stringify({owner, position: position.key, before: String(collateral),
-    afterDebit: String(collateral - margin), returned: position.returned, afterSettlement: settled.units,
-    queuedProfit: position.claim?.remaining ?? '0', rewardTokens: position.reward, signedCount}));
+    afterDebit: String(collateral - margin), returned: position.returned, realized: String(realized),
+    afterSettlement: settled.units, queuedProfit: position.claim?.remaining ?? '0', rewardTokens: position.reward,
+    signedCount, demoWallet: demo, trendingAssets: count}));
 } finally {
   await browser.close();
 }

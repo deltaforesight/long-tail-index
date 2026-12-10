@@ -1,88 +1,134 @@
 # Long Tail Index
 
-CoinGeckoの価格で、暗号資産・トークン化株式・ETFを組み合わせた自作インデックスをSolana Devnetで取引するMVP。プールは0 USDCから始まり、トレーダーが確定した損失が先着順の利益支払いと報酬トークンの発行につながります。
+Build your own index from any two to five assets CoinGecko prices — crypto, tokenized stocks, tokenized ETFs — and trade the whole basket long or short in one position on Solana Devnet.
 
-[要件定義](docs/requirements.md) · [ローカル検証とDevnetデプロイの進捗](https://github.com/deltaforesight/long-tail-index/issues/1)
+It is for a trader with a view on a theme rather than a single coin: tokenized chip stocks against Bitcoin, today's top gainers reverting, an AI basket. Most of those assets have no perpetual market. Here an asset needs only a CoinGecko price and $100K of daily volume, because one pool takes the other side of every index and settlement uses CoinGecko's price.
 
-## Devnetで起動
+![Index builder, backtest and order ticket](docs/screenshots/trade.png)
 
-準備するのはNode.js 22、Anza Solana CLI、Rustとcargo-build-sbf、DevnetのテストSOLです。Devnet用バイナリはplatform-tools v1.57でsBPF v3にビルドします。公開Devnetへの送信にはsBPF v3対応のCLIを使用します。今回のデプロイはAnza Solana CLI 4.5.0-rc.1で確認しました。[Solanaのインストール手順](https://solana.com/developers/docs/intro/installation/dependencies)
+Program [`G7vU3Bzq…LHtUs`](https://explorer.solana.com/address/G7vU3BzqF5PeTmtyNuS6RFb7yn6X2jZpzaaK7cvLHtUs?cluster=devnet) and pool [`7B81GkBh…M29Y`](https://explorer.solana.com/address/7B81GkBhsvuPa1WsnaL6JiTUBForSc49emg3ejBDM29Y?cluster=devnet) are live on Solana Devnet. Everything uses test assets.
+
+## What a trader does
+
+1. **Build.** Search CoinGecko, or start from a category (tokenized stocks, tokenized ETFs, tokenized gold, Solana memes, AI, DePIN, Layer 1) or a CoinGecko ranking (trending, top gainers, top losers). Set weights by hand, equally, or by market cap. A link reproduces the index for someone else.
+2. **Check.** The backtest shows how this exact basket moved over 24 hours to 90 days: return, deepest drawdown, daily volatility, each asset's line, and what the order on the ticket would have made or lost.
+3. **Open.** The ticket states the maximum loss, the profit cap, the price round the entry will use and whether a profit would be paid at once or queued. One signature locks the collateral in an escrow account that belongs to the position.
+4. **Close.** Any later round. The position shows each asset's entry and exit price, its contribution, the index move and the settled amount.
+
+A visitor without a wallet extension can use the demo wallet: a burner key kept in the browser and funded with test USDC and SOL by the server's faucet.
+
+| Picking from a CoinGecko ranking | Settled position, pool and rewards |
+| --- | --- |
+| ![Asset picker showing top gainers](docs/screenshots/picker.png) | ![A settled position with its price breakdown](docs/screenshots/settled.png) |
+
+## Run it
+
+### The whole stack on your machine
+
+Needs Node.js 22 and the [Solana CLI with Rust](https://solana.com/developers/docs/intro/installation/dependencies). `npm run build:program` compiles the Solana program. `npm run local` starts a fresh local validator with it loaded, an empty pool, the keeper, the app and the faucet.
 
 ```sh
 npm ci
-npm test
-npm run build
 npm run build:program
-npm run test:chain
-npm run build:program:devnet
+npm run local
+```
 
+Open http://127.0.0.1:4328, choose **Connect wallet → Demo wallet**, and open a position. Prices are live CoinGecko data and rounds are two minutes apart, so an open and a close take about five minutes. To use a CoinGecko API key, put it in `.env` first (see `.env.example`).
+
+### The app only, against the Devnet pool
+
+Needs Node.js 22. `.env.example` already points at the deployment above.
+
+```sh
+npm ci
+cp .env.example .env
+npm start
+```
+
+Connect Phantom, Solflare or Backpack set to Devnet. The wallet needs [Devnet SOL](https://faucet.solana.com/) and [Circle's Devnet USDC](https://faucet.circle.com/). Without the pool's oracle key this process serves the app and leaves price rounds and settlement to the pool's own keeper.
+
+### Your own Devnet pool
+
+```sh
+npm run build:program:devnet
 mkdir -p .local
 solana-keygen new --no-bip39-passphrase -o .local/authority.json
 solana-keygen new --no-bip39-passphrase -o .local/oracle.json
 solana-keygen new --no-bip39-passphrase -o .local/program.json
-solana-keygen pubkey .local/authority.json
-solana-keygen pubkey .local/oracle.json
-solana-keygen pubkey .local/program.json
-```
-
-このAuthorityとOracleに[DevnetのテストSOL](https://solana.com/developers/cookbook/development/airdrops-and-faucets)を入れます。Authorityはプログラムのデプロイと初回セットアップ、Oracleは価格・決済の送信に使います。取引を試すウォレットには少額のテストSOLと、Circleの[Solana Devnet用USDC](https://faucet.circle.com/)を入れます。プールのUSDCは0のまま始めます。
-
-```sh
 solana program deploy --url devnet --keypair .local/authority.json \
   --program-id .local/program.json program/target/devnet/index_pool.so
-cp .env.example .env
 ```
 
-`.env`の`PROGRAM_ID`と`POOL_AUTHORITY`に、対応する公開鍵を入れます。CoinGecko APIのプランを使う場合は`COINGECKO_DEMO_API_KEY`または`COINGECKO_PRO_API_KEY`の一方を設定します。価格取得は公開エンドポイントでも動作し、APIキーはブラウザに送信されません。
+Fund the authority and the oracle with Devnet SOL. Set `PROGRAM_ID` and `POOL_AUTHORITY` in `.env` to the public keys of `program.json` and `authority.json`, then:
 
 ```sh
 npm run initialize
 npm start
 ```
 
-ブラウザで http://127.0.0.1:4328 を開きます。PhantomまたはSolflareでテストウォレットを接続します。最初はHYPE、BTC、NVDAX、SPCXX、SPYXが入力済みです。銘柄と配分を編集し、ロング・ショート、倍率、担保を指定して署名します。建玉確定後、**Positions**の**Close**で決済を申し込めます。約定、保留、担保の返還、利益の支払済み・未払い、発行トークンは画面から確認できます。
+The Devnet binary is sBPF v3, built with platform-tools v1.57; deploying it needs a CLI that supports sBPF v3 (Anza Solana CLI 4.5.0-rc.1 was used). The pool starts with zero USDC.
 
-公開Devnetの稼働先は[プログラム](https://explorer.solana.com/address/G7vU3BzqF5PeTmtyNuS6RFb7yn6X2jZpzaaK7cvLHtUs?cluster=devnet)と[取引プール](https://explorer.solana.com/address/7B81GkBhsvuPa1WsnaL6JiTUBForSc49emg3ejBDM29Y?cluster=devnet)です。デプロイと取引検証の記録は[進捗Issue](https://github.com/deltaforesight/long-tail-index/issues/1)にまとめます。
+To host it, the `Dockerfile` runs the same process. Give it the variables from `.env.example`; a keypair variable accepts the key file's JSON array in place of a path. Setting `FAUCET_KEYPAIR` to a wallet that holds Devnet SOL and USDC turns on the demo wallet. Behind a reverse proxy, set `TRUST_PROXY` to the number of proxies so the request and faucet limits count each visitor.
 
 ## How CoinGecko API is used
 
-`/search` discovers listed assets by name or symbol. `/simple/price` supplies USD prices, source timestamps, and 24-hour reported volume for the selected IDs. The browser displays the latest quote. If a quote predates its round, the keeper checks CoinGecko's `/coins/markets` endpoint for a newer observation. It still publishes only prices whose source timestamps qualify for that round. A position uses the same immutable on-chain observation as every other position with that asset in the round.
+Every price, chart and list in the app comes from CoinGecko. The API key stays on the server.
 
-Only prices updated during the round can be published. New entries require every asset to report at least $100,000 in 24-hour volume. An existing position can close when prices are available even if volume falls. Tokenized stocks use their own quoted market price.
+| Endpoint | Use |
+| --- | --- |
+| `/simple/price` | Live quotes for the index and open positions, with the source timestamp, 24h volume and 24h change. The keeper reads the same endpoint for each price round. |
+| `/coins/markets` | Names, logos, market cap and volume of chosen assets; the most traded assets of a category; a second observation when a quote is older than its round. |
+| `/coins/{id}/market_chart` | 90 days of hourly prices per asset for the backtest, its statistics and the 7-day sparklines. |
+| `/search` | Finding any listed asset by name or symbol. |
+| `/search/trending` | The Trending starting point. |
+| `/coins/top_gainers_losers` | The Top gainers and Top losers starting points (paid plans). |
+
+Rounds use only prices CoinGecko updated at or after the round time, and the program rejects anything older. A new position needs every asset to report at least $100,000 of 24h volume; a close needs only a price. Tokenized stocks trade at their own token's market price.
+
+Requests are cached, shared between visitors and limited per visitor. Discovery calls queue behind the keeper's price calls, and a rate-limited refresh serves the last good data. Without a key the app works within the public rate limit, more slowly.
 
 ## How Solana is used
 
-A program-owned SPL account holds each position's test USDC. User signatures authorize deposits and close requests. The program computes capped PnL, returns the residual margin, creates FIFO profit claims, pays the oldest claim when cash is available, and mints loss rewards. Pool cash, claims, position records, quote times, and the rewards mint can be inspected in Solana Explorer.
+A native Rust program (`program/src/lib.rs`) holds all funds and does all the accounting.
 
-Only the configured oracle can publish prices. Trading uses a demo profit multiplier of 90%, 1× or 2× leverage and a 1,000 USDC limit on new unfunded exposure. The keeper does not hold user signing keys. If a timely price is missing, an unused entry is refunded or an existing close request moves to the next round. If the pool receives no new USDC, a queued profit can remain unpaid. The MVP is for test assets.
+- **Escrow per position.** The opening signature moves test USDC into a token account owned by the position. Only a realized loss ever reaches the pool.
+- **Prices on-chain.** The pool's oracle key writes one account per asset and round. It cannot be overwritten, and every position in that round reads the same account.
+- **Settlement.** The program computes the result from those accounts, returns collateral, and records a winner's profit as a claim in a first-in, first-out queue. Anyone can submit the settle and pay instructions; the keeper does it as a convenience and holds no user key.
+- **Zero-seed pool.** The pool starts empty. Losses pay the oldest claim first, and a loss mints reward tokens to the trader who took it: one per USDC, two for the part that repays waiting winners. Stakers share up to 20% of realized losses in USDC, paid out when no claim is waiting and the pool still covers the maximum profit of open positions.
+
+Positions, claims, price accounts, pool cash and the reward mint are all readable in Solana Explorer.
+
+The settled short shown earlier and the long below are one index traded from both sides, in the same two rounds, on an empty pool. The index fell 0.109%. The long lost 0.010924 USDC, which paid the short's 0.009831 USDC profit and left 0.001093 USDC in the pool. The long received 0.020755 reward tokens: one per USDC lost, and one more per USDC that repaid the waiting winner.
+
+![The same index from the losing side, with the reward tokens it minted](docs/screenshots/settled-loss.png)
+
+## Numbers and risk
+
+```
+index move = Σ weightᵢ × (exitᵢ ÷ entryᵢ − 1)        limited to ±100%
+PnL        = collateral × leverage × side × move      limited to ±collateral
+payout     = 90% of a positive PnL, all of a negative one
+```
+
+- The most a position can lose is its collateral, and there is no liquidation: the result depends only on the entry and exit rounds.
+- Collateral is 1–100 USDC and leverage 1× or 2×. New orders stop while unpaid profit plus the maximum profit of open positions exceeds pool cash by 1,000 USDC. Closing and payouts never stop.
+- If a round has no complete set of fresh prices, an entry is refunded from escrow and a close moves to the next round.
+- A profit is paid from other traders' realized losses, so it can wait in the queue. The ticket says so before signing and the position shows how much is ahead of it.
+- The estimate on screen runs the program's integer arithmetic (`settlePnl` in `chain.mjs`). A test settles sixteen positions on the compiled program and requires the two to match to the last unit.
+
+This is a Devnet prototype: the oracle is one trusted key, and the profit share, reward rates and limits are demo values.
 
 ## Verification
 
-- `npm test` checks instruction encoding and transaction size, CoinGecko parsing, and request deduplication.
-- `npm run test:chain` executes the compiled program in LiteSVM with explicitly synthetic prices and test tokens. It covers zero-seed trading, two profitable closes, partial FIFO payments, a second losing close, reward minting, staking and USDC distribution, error recovery, and replay protection.
-- CI builds the frontend and SBF binary, then runs a signed two-trader FIFO and reward-token scenario against a local Solana validator. It publishes the verified local artifact and a separate sBPF v3 build for Devnet deployments.
+| Command | What it checks |
+| --- | --- |
+| `npm test` | Instruction encoding and size, CoinGecko parsing, caching and rate-limit handling, index and payoff math, faucet and request limits. |
+| `npm run test:chain` | The compiled program in LiteSVM with synthetic prices: zero-seed trading, FIFO partial payments, reward minting, staking, refunds, replay protection, and the estimate matching settlement. |
+| `npm run test:browser` | With `npm run local` running: Chrome builds an index, opens and closes a position with a wallet adapter, then tries the demo wallet and a CoinGecko ranking. Takes several minutes. |
+| `node --env-file=.local/validator/local.env scripts/smoke.mjs` | With `npm run local` running: a five-asset order through open, close and settlement at live prices. |
 
-### Local live-price tests
+CI runs the unit tests, builds the app and both program binaries, and replays a two-trader FIFO scenario on a local validator, where it also compares the estimate with the settled amounts. `npm run test:chain` runs on macOS and arm64 Linux; LiteSVM aborts at startup on x86-64 Linux, which is why CI uses the validator instead.
 
-The validator fixture writes throwaway test wallets and a mint account inside `.local/validator`. It places a test-only USDC mint at the Devnet USDC address on the local ledger and uses the same program and market keeper.
+## Built during the hackathon
 
-```sh
-node scripts/local-fixture.mjs
-solana-test-validator --ledger .local/validator/ledger \
-  --account 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU .local/validator/usdc-account.json \
-  --bpf-program "$(solana-keygen pubkey .local/validator/program.json)" program/target/deploy/index_pool.so
-```
-
-In another terminal, fund the fixture's fee payers, then run the keeper.
-
-```sh
-solana airdrop 2 "$(solana-keygen pubkey .local/validator/authority.json)" --url localhost
-solana airdrop 2 "$(solana-keygen pubkey .local/validator/oracle.json)" --url localhost
-node --env-file=.local/validator/local.env scripts/initialize.mjs
-npm run build
-node --env-file=.local/validator/local.env server.mjs
-```
-
-Google Chromeをインストールしている環境では、サーバーの起動後に `npm run test:browser` を実行できます。別のChromiumを使う場合は、その実行ファイルを `BROWSER_EXECUTABLE` で指定できます。テストは使い捨てウォレットで実際に署名し、銘柄検索・配分変更・建玉・決済・残高表示をブラウザー上で確認します。CoinGeckoの価格更新間隔によっては完了まで数分かかります。
-
-With that server running, execute `node --env-file=.local/validator/local.env scripts/smoke.mjs` in a third terminal. It submits a five-asset order with live CoinGecko prices, requests a close, and checks the resulting token balance. On Devnet the same script can use an isolated `SMOKE_KEYPAIR` and draw a small amount of test USDC from the funded authority wallet.
+Everything in this repository was written for [Long Tail: Trading & Financial Markets with CoinGecko Data](https://superteam.fun/earn/listing/long-tail-trading-and-financial-markets-with-coingecko-data); the first commit is dated 8 December 2026. The original requirements are in [docs/requirements.md](docs/requirements.md) (Japanese), and the Devnet deployment log is in [issue #1](https://github.com/deltaforesight/long-tail-index/issues/1).

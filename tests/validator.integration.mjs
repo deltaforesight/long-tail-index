@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Keypair, SystemProgram } from '@solana/web3.js';
 import { createMintToInstruction } from '@solana/spl-token';
 import { activateIx, ata, claimKey, closeIx, ensureAta, fixedUnits, openIx, payIx, poolKey, positionKey,
-  PRESET, publishIx, quoteKeys, rawPrice, readClaim, readPool, readPosition, rewardKey, settleIx, USDC } from '../chain.mjs';
+  PRESET, publishIx, quoteKeys, rawPrice, readClaim, readPool, readPosition, rewardKey, settleIx, settlePnl, USDC } from '../chain.mjs';
 import { chainConfig, readKeypair, sendFrom } from '../runtime.mjs';
 
 const { connection, program, authority, local } = await chainConfig();
@@ -77,6 +77,12 @@ assert.equal(await tokenBalance(winner.publicKey),budget);
 assert.equal((await load(claimKey(program,pool,0n),readClaim)).remaining,fixedUnits('18'));
 await send(sponsor,settleIx(program,pool,authority,short,loser.publicKey,1n,exit));
 assert.equal(await tokenBalance(loser.publicKey,mint),fixedUnits('38'));
+// The estimate the browser shows, computed from the recorded prices, equals what the program settled.
+for (const [position, expected] of [[long,fixedUnits('18')],[short,-fixedUnits('20')]]) {
+  const settled = await load(position,readPosition);
+  assert.equal(settlePnl(settled),expected);
+  assert.equal(settled.returned - settled.margin + settled.profit,expected);
+}
 await send(sponsor,payIx(program,pool,0n,winner.publicKey));
 assert.equal(await tokenBalance(winner.publicKey),fixedUnits('118'));
 assert.equal(await tokenBalance(loser.publicKey),fixedUnits('80'));

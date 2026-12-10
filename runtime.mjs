@@ -3,7 +3,10 @@ import { Connection, Keypair, PublicKey, Transaction, sendAndConfirmTransaction 
 import { DEVNET_GENESIS } from './chain.mjs';
 
 export const RPC_DEFAULT = 'https://api.devnet.solana.com';
-export const readKeypair = async path => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(await readFile(path, 'utf8'))));
+// A keypair setting is a path to a Solana CLI key file, or the file's JSON array itself
+// (for hosts that hand secrets to a process as environment variables rather than files).
+export const readKeypair = async source => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(
+  source.trim().startsWith('[') ? source : await readFile(source, 'utf8'))));
 
 export async function chainConfig(env = process.env) {
   const url = new URL(env.RPC_URL || RPC_DEFAULT);

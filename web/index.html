@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Build and trade a custom index on Solana Devnet.">
-  <meta name="theme-color" content="#101017">
-  <title>Long Tail Index</title>
+  <meta name="description" content="Build an index from any CoinGecko-listed assets and trade it long or short on Solana Devnet.">
+  <meta name="theme-color" content="#0d0d13">
+  <title>Long Tail Index — any basket, one position</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" type="module"></script>
 </head>
@@ -13,10 +14,10 @@
   <header class="masthead">
     <div class="wrap top">
       <a class="brand" href="#trade"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Long Tail<span class="brand-index"> Index</span></a>
-      <nav class="navigation" aria-label="Workspace">
+      <nav class="navigation" aria-label="Sections">
         <a href="#trade" aria-current="location">Trade</a>
-        <a class="mobile-order" href="#order-panel">Order</a>
-        <a href="#positions-panel">Positions</a>
+        <a href="#positions-panel">Positions <span id="nav-positions" class="nav-count" hidden></span></a>
+        <a href="#pool-panel">Pool</a>
         <a href="#rewards-panel">Rewards</a>
       </nav>
       <div class="top-actions">
@@ -25,41 +26,90 @@
       </div>
     </div>
   </header>
+
   <main class="wrap workspace" id="trade">
-    <div class="page-heading">
-      <h1>Trade an index<span aria-hidden="true">.</span></h1>
-      <a href="https://www.coingecko.com/en/api" class="price-feed" target="_blank" rel="noopener">
-        <span class="feed-dot" id="feed-dot" aria-hidden="true"></span>
-        <span id="price-status" role="status">Loading prices</span><span aria-hidden="true">↗</span>
-      </a>
-    </div>
-    <div class="trade-grid">
-      <section class="panel basket" aria-labelledby="basket-title">
-        <div class="panel-header">
-          <div class="title-group"><h2 id="basket-title">Your index</h2><span id="asset-count" class="count-badge">5 assets</span></div>
-          <button class="button outline asset-trigger" id="add-asset" type="button" aria-haspopup="dialog"><span id="add-asset-icon" aria-hidden="true">+</span> <span id="add-asset-label">Add asset</span></button>
+    <section class="intro" aria-labelledby="intro-title">
+      <div class="intro-copy">
+        <h1 id="intro-title">Any basket. <span>One position.</span></h1>
+        <p class="lede">Combine 2–5 assets — crypto, tokenized stocks, ETFs — into your own index and trade it long or short. Your maximum loss, capped profit and the payout queue are shown before you sign.</p>
+      </div>
+      <div class="round-card" id="round-card">
+        <div class="round-ring" id="round-ring" aria-hidden="true"><span></span></div>
+        <div class="round-text">
+          <span class="round-label">Next price round</span>
+          <strong id="round-countdown" role="timer" aria-live="off">—</strong>
+          <a href="https://www.coingecko.com?utm_source=long-tail-index&utm_medium=referral" class="price-feed" target="_blank" rel="noopener">
+            <span class="feed-dot" id="feed-dot" aria-hidden="true"></span><span id="price-status" role="status">Loading prices</span>
+          </a>
         </div>
-        <div class="allocation">
-          <div class="ring" id="allocation-ring">
-            <div class="ring-inner"><strong id="weight-total" aria-live="polite">100%</strong><span>Allocated</span></div>
+      </div>
+    </section>
+
+    <section class="steps" id="steps" aria-label="How it works">
+      <ol>
+        <li><b>1</b><div><strong>Build</strong><span>Pick 2–5 assets priced by CoinGecko and set their weights.</span></div></li>
+        <li><b>2</b><div><strong>Open</strong><span>Sign once. Collateral locks in escrow and your entry is the next price round.</span></div></li>
+        <li><b>3</b><div><strong>Close</strong><span>Exit at any later round. Collateral ± PnL returns to your wallet.</span></div></li>
+      </ol>
+      <button class="icon-button" id="steps-dismiss" type="button" aria-label="Hide how it works">×</button>
+    </section>
+
+    <div class="trade-grid">
+      <div class="trade-main">
+        <section class="panel basket" aria-labelledby="basket-title">
+          <div class="panel-header">
+            <div class="title-group"><h2 id="basket-title">Your index</h2><span id="asset-count" class="count-badge">5 assets</span></div>
+            <button class="button outline asset-trigger" id="add-asset" type="button" aria-haspopup="dialog"><span id="add-asset-icon" aria-hidden="true">+</span> <span id="add-asset-label">Add asset</span></button>
           </div>
-          <div class="allocation-body">
+          <div class="themes" id="themes" role="group" aria-label="Start from a theme"></div>
+          <div class="allocation">
             <div class="allocation-bar" id="allocation-bar" role="group" aria-label="Asset allocation"></div>
             <div class="allocation-tools">
-              <button class="text-button" id="equal-weight" type="button">Equal weight</button>
-              <button class="text-button" id="preset" type="button" aria-label="Reset demo index" title="Reset demo index"><span aria-hidden="true">↻</span> Reset</button>
+              <span class="allocation-total"><strong id="weight-total" aria-live="polite">100%</strong> allocated</span>
+              <span class="tool-group">
+                <button class="text-button" id="normalize" type="button" hidden>Fit to 100%</button>
+                <button class="text-button" id="equal-weight" type="button">Equal weight</button>
+                <button class="text-button" id="cap-weight" type="button" title="Weight by CoinGecko market cap">By market cap</button>
+                <button class="text-button" id="preset" type="button" aria-label="Reset demo index" title="Reset demo index"><span aria-hidden="true">↻</span> Reset</button>
+                <button class="text-button" id="share" type="button" title="Copy a link that opens this index">Copy link</button>
+              </span>
             </div>
           </div>
-        </div>
-        <div class="asset-table">
-          <table>
-            <thead><tr><th scope="col">Asset</th><th scope="col">Price <span>(USD)</span></th><th scope="col">Weight</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
-            <tbody id="assets"></tbody>
-          </table>
-          <p id="basket-empty" class="empty compact" hidden>No assets</p>
-        </div>
-      </section>
-      <section class="panel ticket" id="order-panel" aria-labelledby="ticket-title">
+          <div class="asset-table">
+            <table>
+              <thead><tr>
+                <th scope="col">Asset</th>
+                <th scope="col" class="col-spark">7D</th>
+                <th scope="col">Price</th>
+                <th scope="col" class="col-change">24h</th>
+                <th scope="col" class="col-volume" title="Each asset needs at least $100,000 of 24-hour volume on CoinGecko to open a position">24h volume</th>
+                <th scope="col">Weight</th>
+                <th scope="col"><span class="sr-only">Remove</span></th>
+              </tr></thead>
+              <tbody id="assets"></tbody>
+            </table>
+            <p id="basket-empty" class="empty compact" hidden>Add at least two assets to build an index.</p>
+          </div>
+        </section>
+
+        <section class="panel performance" aria-labelledby="performance-title">
+          <div class="panel-header">
+            <div class="title-group"><h2 id="performance-title">Backtest</h2><span class="count-badge" id="performance-note">Hourly CoinGecko prices</span></div>
+            <div class="range-tabs" id="range-tabs" role="group" aria-label="Backtest window"></div>
+          </div>
+          <div class="stat-row" id="stat-row">
+            <div class="stat stat-main"><span>Index return</span><strong id="stat-return">—</strong></div>
+            <div class="stat"><span>Max drawdown</span><strong id="stat-drawdown">—</strong></div>
+            <div class="stat"><span>Daily volatility</span><strong id="stat-volatility">—</strong></div>
+            <div class="stat"><span>Range</span><strong id="stat-range">—</strong></div>
+          </div>
+          <div class="chart" id="chart"><p class="chart-message" id="chart-message">Loading price history…</p></div>
+          <div class="chart-legend" id="chart-legend"></div>
+          <p class="replay" id="replay" hidden></p>
+        </section>
+      </div>
+
+      <aside class="panel ticket" id="order-panel" aria-labelledby="ticket-title">
         <div class="panel-header"><h2 id="ticket-title">Order</h2><span class="unit-badge" id="settlement-asset">Test USDC</span></div>
         <form id="ticket">
           <fieldset class="side-control">
@@ -70,10 +120,10 @@
             </div>
           </fieldset>
           <div class="amount">
-            <label for="margin">Collateral</label>
-            <div class="amount-field"><input id="margin" type="number" inputmode="decimal" value="1" min="1" max="100" step=".000001" autocomplete="off" required><span>USDC</span></div>
+            <div class="field-head"><label for="margin">Collateral</label><span class="field-note">Available <b id="balance">—</b></span></div>
+            <div class="amount-field"><input id="margin" type="number" inputmode="decimal" value="5" min="1" max="100" step=".000001" autocomplete="off" required><span>USDC</span></div>
             <div class="amount-actions" aria-label="Collateral presets">
-              <button class="chip" type="button" data-margin="1">1</button><button class="chip" type="button" data-margin="5">5</button><button class="chip" type="button" data-margin="10">10</button><button class="chip" type="button" data-margin="max" disabled>Max</button>
+              <button class="chip" type="button" data-margin="1">1</button><button class="chip" type="button" data-margin="5">5</button><button class="chip" type="button" data-margin="10">10</button><button class="chip" type="button" data-margin="max" aria-label="Max collateral" disabled>Max</button>
             </div>
           </div>
           <fieldset class="leverage-control">
@@ -83,57 +133,95 @@
               <label><input type="radio" name="leverage" value="2"><span>2×</span></label>
             </div>
           </fieldset>
-          <dl class="order-values">
-            <div><dt>Available</dt><dd id="balance">—</dd></div>
-            <div><dt>Position size</dt><dd id="size">1 USDC</dd></div>
-          </dl>
+
+          <div class="risk" aria-labelledby="risk-title">
+            <h3 id="risk-title">Before you sign</h3>
+            <div class="payoff" id="payoff" role="img" aria-label="Profit and loss by index move"></div>
+            <dl class="order-values">
+              <div><dt>Position size</dt><dd id="size">10 USDC</dd></div>
+              <div><dt>Max loss</dt><dd class="negative"><span id="max-loss">−10 USDC</span><small id="max-loss-at">if the index falls 100%</small></dd></div>
+              <div><dt>Max profit</dt><dd class="positive"><span id="max-profit">+9 USDC</span><small id="max-profit-at">if the index rises 100%</small></dd></div>
+              <div><dt>Entry price</dt><dd><span id="entry-round">Next round</span><small>CoinGecko, same for every trader</small></dd></div>
+              <div><dt>Profit payout</dt><dd><span id="payout-state">—</span><small id="payout-note">Paid from pool cash, first in, first out</small></dd></div>
+            </dl>
+          </div>
+
           <button type="submit" id="open" class="button primary order-button" disabled><span id="order-label">Connect wallet</span><span aria-hidden="true" class="order-arrow">↗</span></button>
-          <div class="ticket-status"><span id="order-round" hidden></span><span id="feedback" role="status" aria-atomic="true"></span></div>
+          <p class="order-hint" id="order-hint" hidden></p>
+          <button type="button" id="fund" class="button outline fund-button" hidden>Get test funds</button>
         </form>
-      </section>
+      </aside>
     </div>
+
     <section class="panel positions" id="positions-panel" aria-labelledby="positions-title">
       <div class="panel-header">
         <div class="title-group"><h2 id="positions-title">Positions</h2><span id="position-count" class="count-badge" hidden></span></div>
         <a class="text-button" id="last-transaction" hidden target="_blank" rel="noopener">Latest transaction <span aria-hidden="true">↗</span></a>
       </div>
-      <div id="positions"><p class="empty">Wallet disconnected</p></div>
+      <div id="positions"><p class="empty">Connect a wallet to see your positions.</p></div>
     </section>
-    <div class="secondary-grid" id="rewards-panel">
-      <section class="panel secondary" aria-labelledby="stake-title">
-        <div class="panel-header"><h2 id="stake-title">Rewards</h2></div>
+
+    <div class="secondary-grid">
+      <section class="panel secondary" id="pool-panel" aria-labelledby="pool-title">
+        <div class="panel-header">
+          <div class="title-group"><h2 id="pool-title">Pool</h2><span class="count-badge">Zero seed capital</span></div>
+          <a class="text-button" id="pool-link" hidden target="_blank" rel="noopener">Explorer <span aria-hidden="true">↗</span></a>
+        </div>
+        <p class="panel-lede">One pool takes the other side of every index. It starts empty: realized losses fund winners' profits, oldest claim first.</p>
         <dl class="secondary-values">
-          <div><dt>Wallet</dt><dd id="reward">—</dd></div>
-          <div><dt>Staked</dt><dd id="staked">—</dd></div>
-          <div><dt>Claimable</dt><dd id="available">—</dd></div>
+          <div><dt>Cash</dt><dd id="cash">—</dd><small>Available to pay profits now</small></div>
+          <div><dt>Queued profit</dt><dd id="queued">—</dd><small id="queue-note">Owed to winners, first in, first out</small></div>
+          <div><dt>Reserved</dt><dd id="exposure">—</dd><small>Max profit of open positions</small></div>
+        </dl>
+        <div class="capacity">
+          <div class="capacity-head"><span>Unfunded exposure</span><span id="capacity-text">—</span></div>
+          <div class="meter" id="capacity-meter" role="meter" aria-label="Unfunded exposure" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+          <small>New orders pause at the cap. Closing and payouts always stay open.</small>
+        </div>
+        <div class="queue" id="queue" hidden></div>
+      </section>
+
+      <section class="panel secondary" id="rewards-panel" aria-labelledby="stake-title">
+        <div class="panel-header">
+          <div class="title-group"><h2 id="stake-title">Rewards</h2><span class="count-badge" id="reward-supply" hidden></span></div>
+          <a class="text-button" id="mint-link" hidden target="_blank" rel="noopener">Token <span aria-hidden="true">↗</span></a>
+        </div>
+        <p class="panel-lede">A realized loss mints reward tokens to the trader who took it: 1 per USDC, 2 for the part that repays waiting winners. Stake them to share up to 20% of later losses in USDC once every claim is covered.</p>
+        <dl class="secondary-values">
+          <div><dt>In wallet</dt><dd id="reward">—</dd><small>Reward tokens</small></div>
+          <div><dt>Staked</dt><dd id="staked">—</dd><small>Earning USDC</small></div>
+          <div><dt>Claimable</dt><dd id="available">—</dd><small>USDC</small></div>
         </dl>
         <div class="stake-controls">
-          <input id="stake-amount" type="number" inputmode="decimal" min="0.000001" step=".000001" placeholder="Amount" aria-label="Token amount">
+          <div class="stake-field"><input id="stake-amount" type="number" inputmode="decimal" min="0.000001" step=".000001" placeholder="Amount" aria-label="Token amount"><button class="chip" id="stake-max" type="button" aria-label="Max tokens" disabled>Max</button></div>
           <button id="stake" class="button outline" type="button" disabled>Stake</button>
           <button id="unstake" class="button outline" type="button" disabled>Unstake</button>
           <button id="claim" class="button outline" type="button" disabled>Claim USDC</button>
         </div>
       </section>
-      <section class="panel secondary" aria-labelledby="pool-title">
-        <div class="panel-header"><h2 id="pool-title">Pool</h2><a class="text-button" id="pool-link" hidden target="_blank" rel="noopener">Explorer <span aria-hidden="true">↗</span></a></div>
-        <dl class="secondary-values">
-          <div><dt>Cash</dt><dd id="cash">—</dd></div>
-          <div><dt>Queued</dt><dd id="queued">—</dd></div>
-          <div><dt>Committed</dt><dd id="exposure">—</dd></div>
-        </dl>
-      </section>
     </div>
   </main>
+
+  <footer class="wrap footer">
+    <p>Price data by <a href="https://www.coingecko.com?utm_source=long-tail-index&utm_medium=referral" target="_blank" rel="noopener">CoinGecko</a> · Settled by a <a id="program-link" target="_blank" rel="noopener">Solana program</a> · <a href="https://github.com/deltaforesight/long-tail-index" target="_blank" rel="noopener">Source</a></p>
+    <p>Devnet prototype with test assets only. Backtests describe the past, not future returns.</p>
+  </footer>
+
+  <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+
   <dialog id="asset-dialog" aria-labelledby="asset-dialog-title">
     <div class="dialog-head"><h2 id="asset-dialog-title">Add asset</h2><button class="icon-button dialog-close" type="button" aria-label="Close asset picker">×</button></div>
     <div class="replace-row" id="replace-row" hidden><label for="replace-asset">Replace</label><select id="replace-asset"></select></div>
     <form id="search" class="search" role="search">
       <label class="sr-only" for="query">Find CoinGecko assets</label>
-      <input id="query" type="search" maxlength="70" placeholder="Search name or symbol" autocomplete="off" autofocus>
-      <button class="icon-button search-submit" type="submit" aria-label="Search"><span class="search-icon" aria-hidden="true"></span></button>
+      <span class="search-icon" aria-hidden="true"></span>
+      <input id="query" type="search" maxlength="70" placeholder="Search CoinGecko by name or symbol" autocomplete="off" autofocus>
     </form>
+    <div class="picker-themes" id="picker-themes" role="group" aria-label="Browse by theme"></div>
     <div id="search-results" class="search-results" aria-live="polite"></div>
+    <p class="dialog-foot">Assets under $100K 24h volume cannot open positions.</p>
   </dialog>
+
   <dialog id="wallet-dialog" aria-labelledby="wallet-title">
     <div class="dialog-head"><h2 id="wallet-title">Connect wallet</h2><button class="icon-button dialog-close" type="button" aria-label="Close wallet picker">×</button></div>
     <div id="wallet-options" class="wallet-options"></div>

@@ -6,7 +6,7 @@ import { Keypair, PublicKey, Transaction } from '@solana/web3.js';
 import { AccountLayout, MintLayout, MINT_SIZE, TOKEN_PROGRAM_ID, createMintToInstruction } from '@solana/spl-token';
 import { activateIx, advanceIx, ata, claimKey, claimRewardsIx, closeIx, distributeIx, distributionKey, ensureAta, fixedUnits,
   initializeIx, openIx, payIx, poolKey, positionKey, PRESET, publishIx, quoteKeys, rawPrice, readClaim, readPool,
-  readPosition, refundIx, rewardKey, settleIx, stakeIx, USDC } from '../chain.mjs';
+  readPosition, refundIx, rewardKey, settleIx, settlePnl, stakeIx, USDC } from '../chain.mjs';
 
 const binary = process.env.PROGRAM_SO ?? fileURLToPath(new URL('../program/target/deploy/index_pool.so', import.meta.url));
 const amount = n => fixedUnits(String(n));
@@ -73,17 +73,18 @@ function chain() {
       ensureAta(authority.publicKey,user.publicKey,mint)]);
     return user;
   }
-  function open(user, value, long, nonce = 1n, legs = PRESET) {
+  function open(user, value, long, nonce = 1n, legs = PRESET, leverage = 1) {
     const position = positionKey(program,pool,user.publicKey,nonce);
     run(user,[ensureAta(user.publicKey,position), openIx(program,pool,user.publicKey,
-      {margin:amount(value), long,leverage:1,nonce,legs})]);
+      {margin:amount(value), long,leverage,nonce,legs})]);
     return position;
   }
+  // `usd` is one price for every asset, or a price per CoinGecko ID.
   async function publish(round, usd, exclude = new Set(), illiquid = new Set()) {
     setTime(round + 5);
     for (const asset of PRESET) {
       if (!exclude.has(asset.id)) run(oracle,[await publishIx(program,pool,oracle.publicKey,asset.id,
-        round,rawPrice(usd),round + 1,!illiquid.has(asset.id))]);
+        round,rawPrice(usd[asset.id] ?? usd),round + 1,!illiquid.has(asset.id))]);
     }
   }
   const quotes = (position, round) => quoteKeys(program,pool,read(position).assets,round);
@@ -180,4 +181,41 @@ test('missing close prices advance in order and positions have no holding deadli
   c.run(c.authority,[advanceIx(c.program,c.pool,position,second)],true);
   c.run(c.authority,[settleIx(c.program,c.pool,c.authority.publicKey,position,user.publicKey,0n,second)]);
   assert.equal(c.claim(0n).remaining,amount(.45));
+});
+
+test('the browser estimate equals the settled amount for each side, leverage and cap', async () => {
+  const prices = (...usd) => Object.fromEntries(PRESET.map((asset, i) => [asset.id, usd[i]]));
+  const entry = prices(63.58, 48140, 131.98, 140.08, 722.36);
+  const scenarios = [
+    prices(63.63, 48151, 132.23, 139.52, 722.92),      // +0.01%: rounding matters
+    prices(70.1, 44000.5, 151.2, 120.33, 731.07),      // mixed moves
+    prices(25, 19000, 52, 56, 289),                    // −60%: the loss cap binds at 2×
+    prices(160, 121000, 330, 351, 1810)                // +150%: the profit cap binds
+  ];
+  for (const exit of scenarios) {
+    const c = chain();
+    const orders = [[true,1],[true,2],[false,1],[false,2]].map(([long, leverage]) => {
+      const user = c.trader();
+      return { user, long, leverage, position: c.open(user,'7.123457',long,1n,PRESET,leverage) };
+    });
+    const start = c.read(orders[0].position).openRound;
+    await c.publish(start,entry);
+    for (const {user, position} of orders) {
+      c.run(c.authority,[activateIx(c.program,c.pool,position,await c.quotes(position,start))]);
+      c.run(user,[closeIx(c.program,c.pool,user.publicKey,position)]);
+    }
+    const end = c.read(orders[0].position).closeRound;
+    await c.publish(end,exit);
+    for (const {user, long, leverage, position} of orders) {
+      const before = c.read(position);
+      const expected = settlePnl({...before, exit: PRESET.map(asset => rawPrice(exit[asset.id]))});
+      c.run(c.authority,[settleIx(c.program,c.pool,c.authority.publicKey,position,user.publicKey,c.info().tail,
+        await c.quotes(position,end))]);
+      const after = c.read(position);
+      assert.equal(after.status,3);
+      assert.equal(after.returned - after.margin + after.profit,expected,`${long ? 'long' : 'short'} ${leverage}×`);
+      assert.ok(expected >= -after.margin && expected <= after.margin * 9n / 10n);
+      if (expected < 0n) assert.equal(c.balance(user),amount(300) + expected);
+    }
+  }
 });

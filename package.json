@@ -2,12 +2,15 @@
   "name": "long-tail-index",
   "private": true,
   "type": "module",
-  "engines": {"node": ">=22"},
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "build": "esbuild web/app.mjs --bundle --format=esm --outfile=dist/app.js --define:global=globalThis --inject:web/buffer.mjs",
+    "build": "esbuild web/app.mjs --bundle --minify --format=esm --outfile=dist/app.js --define:global=globalThis --inject:web/buffer.mjs",
     "build:program": "cargo build-sbf --tools-version v1.56 --optimize-size --manifest-path program/Cargo.toml --sbf-out-dir program/target/deploy -- --locked",
     "build:program:devnet": "cargo build-sbf --arch v3 --tools-version v1.57 --optimize-size --manifest-path program/Cargo.toml --sbf-out-dir program/target/devnet -- --locked",
     "start": "npm run build && node --env-file-if-exists=.env server.mjs",
+    "local": "node --env-file-if-exists=.env scripts/local.mjs",
     "initialize": "node --env-file-if-exists=.env scripts/initialize.mjs",
     "test": "node --test tests/*.test.mjs",
     "test:chain": "node --test tests/chain.integration.mjs",

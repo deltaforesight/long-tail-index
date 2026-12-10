@@ -127,7 +127,7 @@ This is a Devnet prototype: the oracle is one trusted key, and the profit share,
 | `npm run test:browser` | With `npm run local` running: Chrome builds an index, opens and closes a position with a wallet adapter, then tries the demo wallet and a CoinGecko ranking. Takes several minutes. |
 | `node --env-file=.local/validator/local.env scripts/smoke.mjs` | With `npm run local` running: a five-asset order through open, close and settlement at live prices. |
 
-CI runs the first two, builds the app and both program binaries, and replays a two-trader FIFO scenario on a local validator.
+CI runs the unit tests, builds the app and both program binaries, and replays a two-trader FIFO scenario on a local validator, where it also compares the estimate with the settled amounts. `npm run test:chain` runs on macOS and arm64 Linux; LiteSVM aborts at startup on x86-64 Linux, which is why CI uses the validator instead.
 
 ## Built during the hackathon
 

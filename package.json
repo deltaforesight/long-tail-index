@@ -17,9 +17,9 @@
     "test:browser": "node --env-file=.local/validator/local.env tests/browser.integration.mjs"
   },
   "dependencies": {
-    "@solana-mobile/skr-domain": "^1.1.1",
-    "@solana-mobile/skr-genesis-token": "^1.0.1",
-    "@solana/kit": "^8.6.0",
+    "@solana-mobile/skr-domain": "1.1.1",
+    "@solana-mobile/skr-genesis-token": "1.0.1",
+    "@solana/kit": "8.6.0",
     "@solana/spl-token": "0.4.14",
     "@solana/web3.js": "1.98.4",
     "buffer": "6.0.3"

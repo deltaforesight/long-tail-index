@@ -29,6 +29,8 @@ const assets = [
   ['ethereum', 'ETH', 'Ethereum', 2300, 9.0e9, 1.8e11, '279/large/ethereum.png'],
   ['solana', 'SOL', 'Solana', 96, 2.4e9, 3.4e10, '4128/large/solana.png'],
   ['seeker', 'SKR', 'Seeker', 0.021, 1.1e6, 6.1e7, '70974/large/seeker-logo.jpg'],
+  ['jupiter-exchange-solana', 'JUP', 'Jupiter', 0.19, 3.6e7, 6.0e8, '34188/large/jup.png'],
+  ['bonk', 'BONK', 'Bonk', 0.0000018, 1.4e7, 1.5e8, '28600/large/bonk.jpg'],
   ['thin-token', 'THIN', 'Thin Token', 0.5, 4.0e4, 1.0e6, null],
 ].map(([id, symbol, name, base, volume, cap, logo], rank) => ({
   id,

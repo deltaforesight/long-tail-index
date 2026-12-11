@@ -16,6 +16,14 @@ import { color } from '@/lib/theme'
 import { toast } from '@/lib/toast'
 import { PRESET } from '@/shared/chain'
 
+// SKR, the Seeker's own token, with the Solana assets a Seeker owner is likely to hold.
+const SEEKER = [
+  { id: 'seeker', symbol: 'SKR', name: 'Seeker', weight: 4000 },
+  { id: 'solana', symbol: 'SOL', name: 'Solana', weight: 3000 },
+  { id: 'jupiter-exchange-solana', symbol: 'JUP', name: 'Jupiter', weight: 1500 },
+  { id: 'bonk', symbol: 'BONK', name: 'Bonk', weight: 1500 },
+]
+
 export default function TradeScreen() {
   const router = useRouter()
   const queryClient = useQueryClient()
@@ -98,6 +106,7 @@ export default function TradeScreen() {
         </Txt>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
           <Chip label="Demo" onPress={() => setLegs(PRESET.map((asset) => ({ ...asset })))} testID="theme-demo" />
+          <Chip label="Seeker" onPress={() => setLegs(SEEKER.map((asset) => ({ ...asset })))} testID="theme-seeker" />
           {(config.data?.themes ?? []).map((theme) => (
             <Chip
               key={theme.id}

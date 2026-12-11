@@ -99,7 +99,10 @@ appId: com.deltaforesight.longtailindex
 # A shared index arrives as a link.
 - openLink: 'longtail://i?i=bitcoin~6000,ethereum~4000'
 - extendedWaitUntil:
-    visible: 'Index loaded.*'
+    visible: 'BTC 60%'
+    timeout: 60000
+- extendedWaitUntil:
+    visible: 'ETH 40%'
     timeout: 60000
 - takeScreenshot: 11-index-from-link
 
@@ -116,6 +119,11 @@ appId: com.deltaforesight.longtailindex
             id: 'stake'
           direction: DOWN
           timeout: 30000
+      - extendedWaitUntil:
+          visible:
+            id: 'reward-wallet'
+            text: '0\.\d+'
+          timeout: 60000
       - tapOn:
           id: 'stake-max'
       - tapOn:
@@ -125,6 +133,8 @@ appId: com.deltaforesight.longtailindex
           timeout: 60000
       - tapOn: 'Authorize'
       - extendedWaitUntil:
-          visible: 'Reward tokens staked.*'
+          visible:
+            id: 'reward-staked'
+            text: '0\.\d+'
           timeout: 60000
       - takeScreenshot: 13-staked

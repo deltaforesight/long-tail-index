@@ -1,7 +1,7 @@
 // Test double for CoinGecko, for the Android end-to-end run only. Loaded before server.mjs with
 // `node --import`, it answers the calls market.mjs makes to api.coingecko.com from a small synthetic
 // market, so a CI runner neither needs an API key nor depends on the public rate limit.
-// History is a smooth wave; from the moment the server starts every price falls steadily, so a long
+// History is a few slow waves; from the moment the server starts every price falls steadily, so a long
 // position is certain to settle at a loss and the run can go on to stake the reward tokens it mints.
 const image = (path) => 'https://coin-images.coingecko.com/coins/images/' + path
 const assets = [
@@ -47,7 +47,10 @@ const byId = new Map(assets.map((asset) => [asset.id, asset]))
 const started = Math.floor(Date.now() / 1000)
 function priceAt(asset, seconds) {
   const phase = asset.rank * 1.7
-  const wave = 0.05 * Math.sin(seconds / 40000 + phase) + 0.015 * Math.sin(seconds / 7000 + phase * 3)
+  const wave =
+    0.07 * Math.sin(seconds / 420000 + phase) +
+    0.03 * Math.sin(seconds / 95000 + phase * 2) +
+    0.008 * Math.sin(seconds / 11000 + phase * 5)
   const fall = Math.max(0.5, 1 - 0.0001 * Math.max(0, seconds - started))
   return Number((asset.base * (1 + wave) * fall).toPrecision(8))
 }

@@ -66,7 +66,7 @@ export default function PoolScreen() {
         }
         return [ensureAta(owner, owner, rewardKey(program, pool)), stakeIx(program, pool, owner, value, unstake)]
       },
-      unstake ? 'Unstaked' : 'Staked',
+      unstake ? 'Reward tokens unstaked' : 'Reward tokens staked',
     ).then((signature) => signature && setStake(''))
   }
   function claim() {
@@ -82,7 +82,8 @@ export default function PoolScreen() {
       <Card testID="pool-card">
         <SectionTitle title="Zero-seed pool" />
         <Txt size={13} color={color.muted}>
-          Nobody funds this pool up front. Losses stay in it and pay winners in the order they closed.
+          One pool takes the other side of every index. It starts empty: realized losses fund winners&apos; profits,
+          oldest claim first.
         </Txt>
         <View style={styles.metrics}>
           <Metric label="Pool cash" value={view ? usdc(view.cash) : '—'} testID="pool-cash" />
@@ -155,7 +156,8 @@ export default function PoolScreen() {
           }
         />
         <Txt size={13} color={color.muted}>
-          Every settled position mints reward tokens. Stake them to share the 10% of gains the pool keeps.
+          A realized loss mints reward tokens to the trader who took it: 1 per USDC, 2 for the part that repays waiting
+          winners. Stake them to share up to 20% of later losses in USDC once every claim is covered.
         </Txt>
         <View style={styles.metrics}>
           <Metric label="In wallet" value={connected ? units(stakeable) : '—'} testID="reward-wallet" />

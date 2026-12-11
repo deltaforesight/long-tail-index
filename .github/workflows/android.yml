@@ -1,0 +1,157 @@
+name: Android app
+# Builds the Seeker / Android app and proves it end to end on an emulator: the release APK, the Mobile
+# Wallet Adapter test wallet, a local validator with the program, and the server with its keeper.
+on:
+  push:
+    paths:
+      - 'mobile/**'
+      - 'chain.mjs'
+      - 'index-math.mjs'
+      - 'market.mjs'
+      - 'server.mjs'
+      - 'web/format.mjs'
+      - 'program/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: HTTPS address of the server the release APK talks to (default is the MOBILE_API_URL variable)
+        required: false
+      market:
+        description: Prices during the emulator run
+        type: choice
+        options: [synthetic, live]
+        default: synthetic
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  EXPO_NO_TELEMETRY: 1
+  GRADLE_OPTS: -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g" -Dorg.gradle.daemon=false
+  ABIS: arm64-v8a,x86_64
+  RELEASE_API_URL: ${{ inputs.api_url || vars.MOBILE_API_URL }}
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci
+      - run: npm ci
+        working-directory: mobile
+      - name: Types, lint and formatting
+        working-directory: mobile
+        run: |
+          npx tsc --noEmit
+          npx expo lint
+          npx prettier --check .
+
+      - name: Build the APK for the emulator run
+        working-directory: mobile
+        env:
+          EXPO_PUBLIC_API_URL: http://10.0.2.2:4328
+        run: |
+          npx expo prebuild --platform android --no-install
+          cd android
+          ./gradlew assembleRelease -PreactNativeArchitectures="$ABIS" --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/long-tail-index-emulator.apk"
+
+      - name: Install Anza Solana tooling
+        run: |
+          curl --fail --silent --show-error --location --retry 2 https://github.com/anza-xyz/agave/releases/download/v2.3.13/solana-release-x86_64-unknown-linux-gnu.tar.bz2 -o "$RUNNER_TEMP/agave.tar.bz2"
+          tar -xjf "$RUNNER_TEMP/agave.tar.bz2" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/solana-release/bin" >> "$GITHUB_PATH"
+      - run: npm run build:program
+      - run: npm run build
+      - name: Start the validator, the pool and the server
+        env:
+          MARKET: ${{ inputs.market || 'synthetic' }}
+        run: bash mobile/e2e/stack.sh "$RUNNER_TEMP/stack-logs"
+
+      - name: Install Maestro
+        run: |
+          curl --fail --silent --show-error --location https://get.maestro.mobile.dev | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Trade on an emulator through Mobile Wallet Adapter
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          APK: ${{ runner.temp }}/long-tail-index-emulator.apk
+          OUT: ${{ runner.temp }}/e2e-output
+          MARKET: ${{ inputs.market || 'synthetic' }}
+          MAESTRO_CLI_NO_ANALYTICS: 1
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          ram-size: 3072M
+          disk-size: 6G
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash mobile/e2e/run.sh
+      - name: Keep the server logs with the run
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e-output"
+          cp -r "$RUNNER_TEMP/stack-logs" "$RUNNER_TEMP/e2e-output/" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-run
+          path: ${{ runner.temp }}/e2e-output
+          if-no-files-found: warn
+
+      # The APK people install: same code, pointed at the public server and signed with the release key.
+      - name: Build the release APK
+        if: env.RELEASE_API_URL != ''
+        working-directory: mobile
+        env:
+          EXPO_PUBLIC_API_URL: ${{ env.RELEASE_API_URL }}
+        run: |
+          case "$EXPO_PUBLIC_API_URL" in https://*) ;; *) echo 'The release APK needs an https:// server address.' >&2; exit 1 ;; esac
+          npx expo prebuild --platform android --no-install
+          cd android
+          ./gradlew assembleRelease -PreactNativeArchitectures="$ABIS" --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/long-tail-index.apk"
+      - name: Sign the release APK
+        if: env.RELEASE_API_URL != ''
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then echo 'The signing key is not configured (ANDROID_KEYSTORE_BASE64).' >&2; exit 1; fi
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/release.p12" --ks-type PKCS12 --ks-key-alias longtail \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --out "$RUNNER_TEMP/long-tail-index-signed.apk" "$RUNNER_TEMP/long-tail-index.apk"
+          rm "$RUNNER_TEMP/release.p12"
+          mv "$RUNNER_TEMP/long-tail-index-signed.apk" "$RUNNER_TEMP/long-tail-index.apk"
+          "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/long-tail-index.apk"
+          "$tools/aapt2" dump badging "$RUNNER_TEMP/long-tail-index.apk" | grep -E "^package|sdkVersion|native-code|uses-permission"
+      - uses: actions/upload-artifact@v4
+        if: env.RELEASE_API_URL != ''
+        with:
+          name: long-tail-index-apk
+          path: ${{ runner.temp }}/long-tail-index.apk
+          if-no-files-found: error

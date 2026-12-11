@@ -47,3 +47,6 @@ app-example
 .agents/
 skills-lock.json
 .claude/
+
+# End-to-end run output
+e2e-output/

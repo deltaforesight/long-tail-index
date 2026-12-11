@@ -42,3 +42,8 @@ app-example
 # https://docs.expo.dev/workflow/continuous-native-generation/
 /android
 /ios
+
+# Agent reference notes installed by the solana-mobile CLI
+.agents/
+skills-lock.json
+.claude/

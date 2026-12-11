@@ -1,35 +1,15 @@
-import { Link, Stack } from 'expo-router'
-import { StyleSheet } from 'react-native'
-
-import { AppText } from '@/components/app-text'
-
-import { AppView } from '@/components/app-view'
+import { useRouter } from 'expo-router'
+import { View } from 'react-native'
+import { Btn, Empty } from '@/components/ui'
+import { color } from '@/lib/theme'
 
 export default function NotFoundScreen() {
+  const router = useRouter()
   return (
-    <>
-      <Stack.Screen options={{ title: 'Oops!' }} />
-      <AppView style={styles.container}>
-        <AppText type="title" style={{ textAlign: 'center' }}>
-          This screen does not exist.
-        </AppText>
-        <Link href="/" style={styles.link}>
-          <AppText type="link">Go to home screen!</AppText>
-        </Link>
-      </AppView>
-    </>
+    <View style={{ flex: 1, justifyContent: 'center', backgroundColor: color.background }}>
+      <Empty icon="help-outline" title="This screen does not exist.">
+        <Btn title="Back to Trade" onPress={() => router.replace('/')} />
+      </Empty>
+    </View>
   )
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  link: {
-    marginTop: 15,
-    paddingVertical: 15,
-  },
-})

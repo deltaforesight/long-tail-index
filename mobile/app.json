@@ -1,26 +1,24 @@
 {
   "expo": {
-    "name": "expo-web3js-wallet",
-    "slug": "expo-web3js-wallet",
+    "name": "Long Tail Index",
+    "slug": "long-tail-index",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "expo-web3js-wallet",
-    "userInterfaceStyle": "automatic",
-    "ios": {
-      "supportsTablet": true
-    },
+    "scheme": "longtail",
+    "userInterfaceStyle": "dark",
     "android": {
+      "package": "com.deltaforesight.longtailindex",
+      "versionCode": 1,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#b79cff"
       },
-      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
-      "package": "com.anonymous.expo_web3js_wallet"
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.RECORD_AUDIO"]
     },
     "web": {
       "bundler": "metro",
-      "output": "static",
+      "output": "single",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
@@ -37,26 +35,38 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#FFFFFF",
-          "dark": {
-            "backgroundColor": "#000000",
-            "image": "./assets/images/splash-icon.png"
-          },
+          "backgroundColor": "#0d0d13",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 200,
+          "imageWidth": 160,
           "resizeMode": "contain"
         }
       ],
       "expo-status-bar",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan a QR code to load an index someone shared with you.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#b79cff",
+          "defaultChannel": "rounds"
+        }
+      ],
+      "expo-build-properties"
     ],
     "experiments": {
       "reactCompiler": true,
-      "typedRoutes": true
+      "typedRoutes": false
     },
     "extra": {
-      "router": {},
-      "eas": {}
-    }
+      "router": {}
+    },
+    "backgroundColor": "#0d0d13",
+    "platforms": ["android", "web"]
   }
 }

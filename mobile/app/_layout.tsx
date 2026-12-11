@@ -1,69 +1,104 @@
-import { PortalHost } from '@rn-primitives/portal'
-import { useFonts } from 'expo-font'
-import { Stack } from 'expo-router'
-import { StatusBar } from 'expo-status-bar'
-import 'react-native-reanimated'
-import { AppProviders } from '@/components/app-providers'
-import { useCallback } from 'react'
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { DarkTheme, Stack, ThemeProvider, useRouter } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
-import { View } from 'react-native'
-import { useTrackLocations } from '@/hooks/use-track-locations'
-import { AppSplashController } from '@/components/app-splash-controller'
-import { useAuth } from '@/components/auth/auth-provider'
+import { StatusBar } from 'expo-status-bar'
+import { useEffect, useRef } from 'react'
+import { AppState, View } from 'react-native'
+import { ToastHost } from '@/components/toast-host'
+import { failure, success } from '@/lib/haptics'
+import { realized, useMarket } from '@/lib/market'
+import { onNotificationOpened, setupNotifications } from '@/lib/notify'
+import { hydrate, useStore } from '@/lib/store'
+import { color } from '@/lib/theme'
+import { toast } from '@/lib/toast'
+import { WalletProvider } from '@/lib/wallet'
+import { headlineUsdc } from '@/shared/format'
 
-SplashScreen.preventAutoHideAsync()
+void SplashScreen.preventAutoHideAsync()
+
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1 } } })
+// Polling stops while the app is in the background and catches up when it returns.
+focusManager.setEventListener((setFocused) => {
+  const subscription = AppState.addEventListener('change', (state) => setFocused(state === 'active'))
+  return () => subscription.remove()
+})
+
+const theme = {
+  ...DarkTheme,
+  colors: {
+    ...DarkTheme.colors,
+    background: color.background,
+    card: color.panel,
+    border: color.line,
+    primary: color.violet,
+    text: color.text,
+  },
+}
 
 export default function RootLayout() {
-  // Use this hook to track the locations for analytics or debugging.
-  // Delete if you don't need it.
-  useTrackLocations((pathname, params) => {
-    console.log(`Track ${pathname}`, { params })
-  })
-  const [loaded] = useFonts({
-    SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
-  })
-
-  const onLayoutRootView = useCallback(async () => {
-    console.log('onLayoutRootView')
-    if (loaded) {
-      console.log('loaded')
-      // This tells the splash screen to hide immediately! If we call this after
-      // `setAppIsReady`, then we may see a blank screen while the app is
-      // loading its initial state and rendering its first pixels. So instead,
-      // we hide the splash screen once we know the root view has already
-      // performed layout.
-      await SplashScreen.hideAsync()
-    }
-  }, [loaded])
-
-  if (!loaded) {
-    // Async font loading only occurs in development.
-    return null
-  }
-
+  const ready = useStore((state) => state.ready)
+  useEffect(() => {
+    void hydrate()
+    setupNotifications()
+  }, [])
+  useEffect(() => {
+    if (ready) void SplashScreen.hideAsync()
+  }, [ready])
+  if (!ready) return null
   return (
-    <View style={{ flex: 1 }} onLayout={onLayoutRootView}>
-      <AppProviders>
-        <AppSplashController />
-        <RootNavigator />
-        <StatusBar style="auto" />
-      </AppProviders>
-      <PortalHost />
-    </View>
+    <QueryClientProvider client={queryClient}>
+      <WalletProvider>
+        <ThemeProvider value={theme}>
+          <View style={{ flex: 1, backgroundColor: color.background }}>
+            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.background } }}>
+              <Stack.Screen name="(tabs)" />
+              <Stack.Screen name="picker" options={{ presentation: 'modal' }} />
+              <Stack.Screen name="order" options={{ presentation: 'modal' }} />
+              <Stack.Screen name="share" options={{ presentation: 'modal' }} />
+              <Stack.Screen name="scan" options={{ presentation: 'modal' }} />
+              <Stack.Screen name="i" />
+              <Stack.Screen name="+not-found" />
+            </Stack>
+            <Watchers />
+            <ToastHost />
+          </View>
+          <StatusBar style="light" />
+        </ThemeProvider>
+      </WalletProvider>
+    </QueryClientProvider>
   )
 }
 
-function RootNavigator() {
-  const { isAuthenticated } = useAuth()
-  return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Protected guard={isAuthenticated}>
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="+not-found" />
-      </Stack.Protected>
-      <Stack.Protected guard={!isAuthenticated}>
-        <Stack.Screen name="sign-in" />
-      </Stack.Protected>
-    </Stack>
-  )
+// Says so when a position moves on while the app is open, and opens Positions from a notification.
+function Watchers() {
+  const router = useRouter()
+  const { address, positions } = useMarket()
+  const seen = useRef<{ wallet: string | undefined; status: Record<string, number> }>({ wallet: undefined, status: {} })
+  useEffect(() => {
+    const previous = seen.current.wallet === address ? seen.current.status : null
+    const status: Record<string, number> = {}
+    for (const position of positions) {
+      status[position.key] = position.status
+      const before = previous?.[position.key]
+      if (before === undefined || before === position.status) continue
+      const side = `${position.long ? 'Long' : 'Short'} ${position.leverage}×`
+      if (position.status === 1) {
+        success()
+        toast(`${side} is open: entry prices locked`)
+      } else if (position.status === 3) {
+        const result = realized(position)
+        if (result < 0n) failure()
+        else success()
+        toast(`${side} settled: ${headlineUsdc(result)}`)
+      } else if (position.status === 4) {
+        toast(`${side} was not filled: collateral returned`, { error: true })
+      }
+    }
+    seen.current = { wallet: address, status }
+  }, [address, positions])
+  useEffect(() => {
+    const subscription = onNotificationOpened(() => router.navigate('/positions'))
+    return () => subscription.remove()
+  }, [router])
+  return null
 }

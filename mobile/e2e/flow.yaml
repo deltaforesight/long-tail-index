@@ -27,7 +27,7 @@ appId: com.deltaforesight.longtailindex
     timeout: 30000
 - scrollUntilVisible:
     element:
-      id: 'backtest-return'
+      id: 'replay'
     direction: DOWN
     timeout: 60000
 - takeScreenshot: 02-backtest
@@ -78,7 +78,7 @@ appId: com.deltaforesight.longtailindex
 # The keeper publishes the round's prices and the position opens.
 - extendedWaitUntil:
     visible: 'Open'
-    timeout: 240000
+    timeout: 300000
 - takeScreenshot: 08-position-open
 - tapOn:
     id: 'position-details'
@@ -93,7 +93,7 @@ appId: com.deltaforesight.longtailindex
 - tapOn: 'Authorize'
 - extendedWaitUntil:
     visible: 'Settled'
-    timeout: 240000
+    timeout: 300000
 - takeScreenshot: 10-position-settled
 
 # A shared index arrives as a link.
@@ -106,7 +106,8 @@ appId: com.deltaforesight.longtailindex
     timeout: 60000
 - takeScreenshot: 11-index-from-link
 
-# The synthetic market only falls, so the long lost and minted reward tokens: stake them.
+# The synthetic market only falls, so the long lost and minted reward tokens: stake them. On live
+# prices the long may have won, and there is nothing to stake.
 - tapOn:
     id: 'tab-pool'
 - takeScreenshot: 12-pool

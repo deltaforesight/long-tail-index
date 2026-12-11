@@ -1,6 +1,7 @@
 name: Android app
 # Builds the Seeker / Android app and proves it end to end on an emulator: the release APK, the Mobile
 # Wallet Adapter test wallet, a local validator with the program, and the server with its keeper.
+# With a public server address it then builds the signed APK and trades with it against that server.
 on:
   push:
     paths:
@@ -14,16 +15,12 @@ on:
       - 'program/**'
       - 'package*.json'
       - '.github/workflows/android.yml'
+      - '.github/actions/emulator-run/**'
   workflow_dispatch:
     inputs:
       api_url:
         description: HTTPS address of the server the release APK talks to (default is the MOBILE_API_URL variable)
         required: false
-      market:
-        description: Prices during the emulator run
-        type: choice
-        options: [synthetic, live]
-        default: synthetic
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
@@ -91,24 +88,12 @@ jobs:
     needs: apk
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env:
-      MARKET: ${{ inputs.market || 'synthetic' }}
     steps:
       - uses: actions/checkout@v4
-      # The emulator's data partition needs several gigabytes the runner does not have to spare.
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
-            /usr/local/lib/android/sdk/ndk /usr/share/swift /usr/local/.ghcup /opt/hostedtoolcache/go
-          df -h /
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
       - run: npm ci
       - uses: actions/download-artifact@v4
         with:
@@ -123,31 +108,10 @@ jobs:
       - run: npm run build
       - name: Start the validator, the pool and the server
         run: bash mobile/e2e/stack.sh "$RUNNER_TEMP/stack-logs"
-      - name: Install Maestro
-        run: |
-          curl --fail --silent --show-error --location https://get.maestro.mobile.dev | bash
-          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Run the trade
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          APK: ${{ runner.temp }}/long-tail-index-emulator.apk
-          OUT: ${{ runner.temp }}/e2e-output
-          MAESTRO_CLI_NO_ANALYTICS: 1
+      - uses: ./.github/actions/emulator-run
         with:
-          api-level: 35
-          arch: x86_64
-          target: google_apis
-          profile: pixel_7
-          ram-size: 3072M
-          disk-size: 4G
-          disable-animations: true
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash mobile/e2e/run.sh
+          apk: ${{ runner.temp }}/long-tail-index-emulator.apk
+          output: ${{ runner.temp }}/e2e-output
       - name: Keep the server logs with the run
         if: always()
         run: |
@@ -212,3 +176,30 @@ jobs:
           name: long-tail-index-apk
           path: ${{ runner.temp }}/long-tail-index.apk
           if-no-files-found: error
+
+  # The same trade once more, with the APK people install and the server they reach: Devnet and live prices.
+  live:
+    name: Trade with the signed APK against the public server
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: long-tail-index-apk
+          path: ${{ runner.temp }}
+      - uses: ./.github/actions/emulator-run
+        with:
+          apk: ${{ runner.temp }}/long-tail-index.apk
+          market: live
+          output: ${{ runner.temp }}/e2e-output
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-run
+          path: ${{ runner.temp }}/e2e-output
+          if-no-files-found: warn

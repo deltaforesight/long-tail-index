@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Runs on a booted Android emulator: installs the app and the Mobile Wallet Adapter test wallet, then
 # drives a whole trade with Maestro. Screenshots, a screen recording and the device log land in $OUT.
+# MARKET=synthetic (the default) expects the local stack of stack.sh; MARKET=live is for an APK that
+# talks to a public server on Devnet.
 set -uo pipefail
 app=com.deltaforesight.longtailindex
 apk="${APK:?path of the app APK}"
@@ -30,11 +32,12 @@ clocks() {
   here=$(date -u +%s)
   echo "The validator's clock is $((here - chain)) seconds behind this machine's."
 }
-clocks
+market="${MARKET:-synthetic}"
+[ "$market" = live ] || clocks
 cd "$out"
-maestro test -e MARKET="${MARKET:-synthetic}" --format junit --output "$out/report.xml" "$flows/flow.yaml"
+maestro test -e MARKET="$market" --format junit --output "$out/report.xml" "$flows/flow.yaml"
 status=$?
-clocks
+[ "$market" = live ] || clocks
 
 adb shell uiautomator dump /sdcard/last-screen.xml > /dev/null 2>&1 && adb pull /sdcard/last-screen.xml "$out/" > /dev/null 2>&1
 adb exec-out screencap -p > "$out/last-screen.png" 2> /dev/null

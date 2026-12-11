@@ -8,7 +8,7 @@ import { explorerUrl, requestFunds } from '@/lib/api'
 import { API_URL } from '@/lib/config'
 import { useMarket } from '@/lib/market'
 import { allowNotifications } from '@/lib/notify'
-import { useConfig } from '@/lib/queries'
+import { useConfig, useSeeker } from '@/lib/queries'
 import { update, useStore } from '@/lib/store'
 import { color } from '@/lib/theme'
 import { toast } from '@/lib/toast'
@@ -37,6 +37,7 @@ function Address({ label, value }: { label: string; value: string | undefined })
 export default function WalletScreen() {
   const config = useConfig().data
   const { wallet, address, view, refreshing, refresh } = useMarket()
+  const seeker = useSeeker(address).data
   const busy = useStore((state) => state.busy)
   const alerts = useStore((state) => state.alerts)
   const connect = useConnect()
@@ -86,7 +87,18 @@ export default function WalletScreen() {
               <Txt size={12} color={color.faint}>
                 {wallet.label ?? 'Connected wallet'}
               </Txt>
-              <Txt size={20} weight="700" num testID="wallet-address">
+              {seeker?.name ? (
+                <Txt size={20} weight="700" numberOfLines={1} testID="wallet-name">
+                  {seeker.name}
+                </Txt>
+              ) : null}
+              <Txt
+                size={seeker?.name ? 13 : 20}
+                weight={seeker?.name ? '400' : '700'}
+                color={seeker?.name ? color.muted : color.text}
+                num
+                testID="wallet-address"
+              >
                 {shortKey(address)}
               </Txt>
             </View>
@@ -118,6 +130,13 @@ export default function WalletScreen() {
           <Row label="Test USDC" value={view ? usdc(view.units) : '—'} />
           <Row label="SOL for fees" value={view ? number(view.lamports / 1e9) + ' SOL' : '—'} />
           <Row label="Reward tokens" value={view ? units(view.rewardUnits) : '—'} />
+          {seeker ? (
+            <Row
+              label="Seeker Genesis Token"
+              value={seeker.genesis ? 'Held on mainnet' : 'Not in this wallet'}
+              tint={seeker.genesis ? color.mint : color.text}
+            />
+          ) : null}
           {config?.faucet ? (
             <Btn
               title={funding ? 'Sending test funds…' : `Get test funds · ${units(config.faucet.usdc)} USDC`}

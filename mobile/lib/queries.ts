@@ -1,6 +1,6 @@
 import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { api, setLocal, type Asset, type Config, type History, type Quotes, type View } from '@/lib/api'
+import { api, setLocal, type Asset, type Config, type History, type Quotes, type Seeker, type View } from '@/lib/api'
 import { syncClock } from '@/lib/clock'
 import { remember, useStore } from '@/lib/store'
 
@@ -27,6 +27,17 @@ export const useView = (wallet: string | undefined) =>
       return view
     },
     refetchInterval: 7000,
+  })
+
+// The wallet's Seeker Genesis Token and .skr name, which the server reads from Solana mainnet.
+// For display only; a server without this route simply shows nothing.
+export const useSeeker = (wallet: string | undefined) =>
+  useQuery({
+    queryKey: ['seeker', wallet ?? ''],
+    queryFn: () => api<Seeker>('/api/seeker', { wallet: wallet ?? '' }),
+    enabled: Boolean(wallet),
+    staleTime: 10 * 60_000,
+    retry: false,
   })
 
 export const useQuotes = (ids: string[]) => {

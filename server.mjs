@@ -11,6 +11,7 @@ import { coingecko, cacheAsync } from './market.mjs';
 import { fetchPositions, makeKeeper } from './keeper.mjs';
 import { makeFaucet } from './faucet.mjs';
 import { callerAddress, rateLimit } from './limits.mjs';
+import { seekerLookup } from './seeker.mjs';
 
 const session = await chainConfig();
 const { connection, program, authority, local } = session;
@@ -51,6 +52,8 @@ const search = cacheAsync(query => market.search(query), 300_000);
 const assets = cacheAsync(key => market.assets(key.split(',')), 600_000, 100, disk('assets'));
 const theme = cacheAsync(id => market.theme(id), 600_000, 20, disk('theme'));
 const history = cacheAsync(id => market.history(id), 900_000, 200, disk('history'));
+// Seeker Genesis Token and .skr name of a wallet, from Solana mainnet. They change rarely.
+const seeker = cacheAsync(seekerLookup(process.env.SEEKER_RPC_URL || 'https://api.mainnet-beta.solana.com'), 600_000, 500);
 const keeper = payer ? makeKeeper({ connection, program, pool, payer, market }) : null;
 const poll = keeper && setInterval(keeper.tick, 10_000);
 void keeper?.tick();
@@ -155,9 +158,9 @@ const idList = text => [...new Set((text ?? '').split(',').filter(Boolean))].sor
 const proxies = Number(process.env.TRUST_PROXY) || 0;
 // A page asks for a view every few seconds and for market data a few times a minute. These limits
 // stop one caller from flooding the RPC proxy or spending the CoinGecko allowance the price rounds need.
-const allowed = { chain: rateLimit(120, 4), market: rateLimit(60, 1) };
+const allowed = { chain: rateLimit(120, 4), market: rateLimit(60, 1), seeker: rateLimit(10, 0.1) };
 const limitOf = { '/rpc': 'chain', '/api/view': 'chain', '/api/faucet': 'chain', '/api/search': 'market', '/api/prices': 'market',
-  '/api/assets': 'market', '/api/theme': 'market', '/api/history': 'market' };
+  '/api/assets': 'market', '/api/theme': 'market', '/api/history': 'market', '/api/seeker': 'seeker' };
 
 const server = createServer(async (req, res) => {
   try {
@@ -189,6 +192,11 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/api/assets') return json(req, res, await assets(idList(url.searchParams.get('ids'))));
     if (url.pathname === '/api/theme') return json(req, res, await theme(url.searchParams.get('id') ?? ''));
     if (url.pathname === '/api/history') return json(req, res, await history(url.searchParams.get('id') ?? ''));
+    if (url.pathname === '/api/seeker') {
+      let wallet;
+      try { wallet = new PublicKey(url.searchParams.get('wallet') ?? '').toBase58(); } catch { return json(req, res, {error:'Invalid Solana address.'}, 400); }
+      return json(req, res, await seeker(wallet));
+    }
     if (url.pathname === '/api/view') {
       let wallet = null;
       if (url.searchParams.has('wallet')) {

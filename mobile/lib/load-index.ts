@@ -6,10 +6,12 @@ import { toast } from '@/lib/toast'
 
 // Loads the index held in a link, a QR code or pasted text. False when there is none in it.
 export function loadIndex(text: string) {
-  const legs = indexFromLink(text, getState().meta)
+  const known = getState().meta
+  const legs = indexFromLink(text, known)
   if (!legs) return false
   setLegs(legs)
   success()
-  toast(`Index loaded: ${indexSummary(legs)}`)
+  // An asset this phone has not seen yet has no ticker until CoinGecko's answer arrives.
+  toast(`Index loaded: ${legs.every((leg) => known[leg.id]) ? indexSummary(legs) : legs.length + ' assets'}`)
   return true
 }

@@ -7,7 +7,7 @@ import type { Wallet } from '@/lib/wallet-types'
 
 // Wallets show this while asking to authorize. The site only exists for an HTTPS server.
 const identity: AppIdentity = API_URL.startsWith('https://')
-  ? { name: APP_NAME, uri: API_URL, icon: 'favicon.svg' }
+  ? { name: APP_NAME, uri: API_URL, icon: 'icon.png' }
   : { name: APP_NAME }
 
 export function WalletProvider({ children }: PropsWithChildren) {

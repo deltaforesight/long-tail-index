@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { Connection, Keypair, PublicKey, Transaction, sendAndConfirmTransaction } from '@solana/web3.js';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Connection, Keypair, PublicKey, Transaction } from '@solana/web3.js';
 import { DEVNET_GENESIS } from './chain.mjs';
 
 export const RPC_DEFAULT = 'https://api.devnet.solana.com';
@@ -18,5 +19,20 @@ export async function chainConfig(env = process.env) {
   return {connection, url: url.href, local, program: new PublicKey(env.PROGRAM_ID), authority: new PublicKey(env.POOL_AUTHORITY)};
 }
 
-export const sendFrom = (connection, payer, ...instructions) =>
-  sendAndConfirmTransaction(connection, new Transaction().add(...instructions), [payer], { commitment: 'confirmed' });
+// Confirmation is polled over HTTP. A WebSocket subscription per transaction is refused by the public
+// Devnet endpoint under load, and its reconnects then use up the connection allowance of every other call.
+export async function sendFrom(connection, payer, ...instructions) {
+  const latest = await connection.getLatestBlockhash();
+  const transaction = new Transaction({ feePayer: payer.publicKey, ...latest }).add(...instructions);
+  transaction.sign(payer);
+  const signature = await connection.sendRawTransaction(transaction.serialize(), { maxRetries: 5 });
+  for (let attempt = 1; ; attempt++) {
+    await delay(attempt < 4 ? 400 : 1000);
+    const status = (await connection.getSignatureStatuses([signature])).value[0];
+    if (status?.err) throw Error('Transaction ' + signature + ' failed: ' + JSON.stringify(status.err));
+    if (status?.confirmationStatus === 'confirmed' || status?.confirmationStatus === 'finalized') return signature;
+    if (attempt % 5 === 0 && await connection.getBlockHeight() > latest.lastValidBlockHeight) {
+      throw Error('Transaction ' + signature + ' expired before it was confirmed.');
+    }
+  }
+}

@@ -68,7 +68,7 @@ npm start
 
 The Devnet binary is sBPF v3, built with platform-tools v1.57; deploying it needs a CLI that supports sBPF v3 (Anza Solana CLI 4.5.0-rc.1 was used). The pool starts with zero USDC.
 
-To host it, the `Dockerfile` runs the same process. Give it the variables from `.env.example`; a keypair variable accepts the key file's JSON array in place of a path. Setting `FAUCET_KEYPAIR` to a wallet that holds Devnet SOL and USDC turns on the demo wallet. Behind a reverse proxy, set `TRUST_PROXY` to the number of proxies so the request and faucet limits count each visitor.
+To host it, the `Dockerfile` runs the same process. Give it the variables from `.env.example`; a keypair variable accepts the key file's JSON array in place of a path. Setting `FAUCET_KEYPAIR` to a wallet that holds Devnet SOL and USDC turns on the demo wallet. The server batches its reads and confirms transactions by polling, so the public Devnet endpoint carries a demo; point `RPC_URL` at a dedicated endpoint for more traffic. Behind a reverse proxy, set `TRUST_PROXY` to the number of proxies so the request and faucet limits count each visitor.
 
 ## How CoinGecko API is used
 
@@ -98,7 +98,7 @@ A native Rust program (`program/src/lib.rs`) holds all funds and does all the ac
 
 Positions, claims, price accounts, pool cash and the reward mint are all readable in Solana Explorer.
 
-The settled short shown earlier and the long below are one index traded from both sides, in the same two rounds, on an empty pool. The index fell 0.109%. The long lost 0.010924 USDC, which paid the short's 0.009831 USDC profit and left 0.001093 USDC in the pool. The long received 0.020755 reward tokens: one per USDC lost, and one more per USDC that repaid the waiting winner.
+The settled short shown earlier and the long below are one index traded from both sides, in the same two rounds, on Devnet ([short](https://explorer.solana.com/address/9tXBmrMbP9tug9baRhJDV7s9RxekcxgKUVkpnMnnGtUZ?cluster=devnet), [long](https://explorer.solana.com/address/ApautSPsej23qHc6KXhg3Vp15qsquKxKXNy5ovbFDReY?cluster=devnet)). The index fell 0.042%. The long lost 0.000833 USDC, which paid the short's 0.000749 USDC profit and left the rest in the pool. The long received 0.001365 reward tokens: one per USDC lost, and one more per USDC that repaid the part of the short's profit the pool could not pay at once.
 
 ![The same index from the losing side, with the reward tokens it minted](docs/screenshots/settled-loss.png)
 

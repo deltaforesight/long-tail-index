@@ -1068,6 +1068,11 @@ try {
   Object.assign(config, {program:new PublicKey(settings.program), pool:new PublicKey(settings.pool), mint:settings.mint,
     local:settings.local, themes:settings.themes, faucet:settings.faucet});
   if (config.local) $('network').textContent = 'Local validator';
+  // A demo wallet should afford one long and one short at the default size.
+  if (config.faucet && BigInt(config.faucet.usdc) < 2n * amount($('margin').value)) {
+    const half = BigInt(config.faucet.usdc) / 2n;
+    $('margin').value = String(Number(half > MARGIN_MIN ? half : MARGIN_MIN) / Number(SUPPLY_UNIT));
+  }
   explorerLink($('pool-link'), 'address', config.pool.toBase58());
   explorerLink($('mint-link'), 'address', config.mint);
   const program = explorer('address', config.program.toBase58());

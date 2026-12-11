@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { PublicKey } from '@solana/web3.js';
+import { AccountLayout, MintLayout } from '@solana/spl-token';
 import { ata, claimKey, LIQUIDITY_MIN, MARGIN_MAX, MARGIN_MIN, MAX_EXPOSURE, NO_CLAIM, poolKey, PRESET, PROFIT_SHARE,
   QUOTE_WINDOW, readClaim, readPool, readStake, rewardKey, stakeKey, SUPPLY_UNIT, REWARD_SCALE } from './chain.mjs';
 import { chainConfig, readKeypair } from './runtime.mjs';
@@ -85,47 +86,43 @@ async function file(path) {
   return data;
 }
 const rpcMethods = new Set(['getLatestBlockhash', 'getSignatureStatuses', 'sendTransaction', 'getBlockHeight']);
-async function tokenBalance(owner, token) {
-  const account = ata(owner, token);
-  if (!await connection.getAccountInfo(account)) return 0n;
-  return BigInt((await connection.getTokenAccountBalance(account)).value.amount);
-}
+// Reads are batched into one getMultipleAccounts call each: the public Devnet endpoint limits calls per
+// address, and every open page asks for a view every few seconds.
+const tokenAmount = info => info ? AccountLayout.decode(info.data).amount : 0n;
 
 // Pool-wide state is the same for every visitor, so one read serves them all for a few seconds.
 const poolView = cacheAsync(async () => {
-  const [poolAccount, cash, supply] = await Promise.all([
-    connection.getAccountInfo(pool), tokenBalance(pool), connection.getTokenSupply(mint)]);
+  const [poolAccount, vault, reward] = await connection.getMultipleAccountsInfo([pool, ata(pool), mint]);
   const state = readPool(poolAccount.data);
   const waiting = Number(state.tail - state.head);
   const keys = Array.from({ length: Math.min(waiting, 100) }, (_, i) => claimKey(program, pool, state.head + BigInt(i)));
   const queue = keys.length ? (await connection.getMultipleAccountsInfo(keys)).flatMap(info => info ? [readClaim(info.data)] : []) : [];
-  return { state, cash, queue, waiting, rewardSupply: BigInt(supply.value.amount) };
+  return { state, cash: tokenAmount(vault), queue, waiting, rewardSupply: MintLayout.decode(reward.data).supply };
 }, 3000, 1);
 
 async function getView(wallet) {
-  const [shared, orders, units, rewardUnits, stakeAccount, lamports] = await Promise.all([
+  const [shared, orders, [usdcAccount, rewardAccount, stakeAccount, walletAccount]] = await Promise.all([
     poolView('pool'),
     wallet ? fetchPositions(connection, program, pool, wallet) : [],
-    wallet ? tokenBalance(wallet) : 0n,
-    wallet ? tokenBalance(wallet, mint) : 0n,
-    wallet ? connection.getAccountInfo(stakeKey(program, pool, wallet)) : null,
-    wallet ? connection.getBalance(wallet) : 0
+    wallet ? connection.getMultipleAccountsInfo([ata(wallet), ata(wallet, mint), stakeKey(program, pool, wallet), wallet]) : []
   ]);
+  const units = tokenAmount(usdcAccount), rewardUnits = tokenAmount(rewardAccount), lamports = walletAccount?.lamports ?? 0;
   const { state, cash, queue, waiting, rewardSupply } = shared;
-  const positions = await Promise.all(orders.map(async order => {
+  const claimed = orders.filter(order => order.claim !== NO_CLAIM);
+  const claimAccounts = claimed.length
+    ? await connection.getMultipleAccountsInfo(claimed.map(order => claimKey(program, pool, order.claim))) : [];
+  const positions = orders.map(order => {
     let claim = null;
-    if (order.claim !== NO_CLAIM) {
-      const account = await connection.getAccountInfo(claimKey(program, pool, order.claim));
-      if (account) {
-        claim = readClaim(account.data);
-        // USDC owed to earlier winners that must be paid before this claim is reached.
-        const covered = order.claim < state.head + BigInt(queue.length);
-        claim.ahead = claim.remaining === 0n || !covered ? null
-          : queue.filter(entry => entry.sequence < order.claim).reduce((sum, entry) => sum + entry.remaining, 0n);
-      }
+    const account = claimAccounts[claimed.indexOf(order)];
+    if (account) {
+      claim = readClaim(account.data);
+      // USDC owed to earlier winners that must be paid before this claim is reached.
+      const covered = order.claim < state.head + BigInt(queue.length);
+      claim.ahead = claim.remaining === 0n || !covered ? null
+        : queue.filter(entry => entry.sequence < order.claim).reduce((sum, entry) => sum + entry.remaining, 0n);
     }
     return {...order, claim};
-  }));
+  });
   positions.sort((l, r) => (l.status >= 3) - (r.status >= 3)
     || Math.max(r.openRound, r.closeRound) - Math.max(l.openRound, l.closeRound));
   const stake = stakeAccount && readStake(stakeAccount.data);

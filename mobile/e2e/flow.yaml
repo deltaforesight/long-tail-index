@@ -9,9 +9,22 @@ appId: com.deltaforesight.longtailindex
     visible: 'Your index'
     timeout: 120000
 - extendedWaitUntil:
-    visible: 'Live'
+    visible: '24h volume.*'
     timeout: 60000
 - takeScreenshot: 01-trade
+
+# The Seeker starting point, then back to the demo index.
+- tapOn:
+    id: 'theme-seeker'
+- extendedWaitUntil:
+    visible: 'SKR 40%'
+    timeout: 30000
+- takeScreenshot: 01b-seeker-index
+- tapOn:
+    id: 'theme-demo'
+- extendedWaitUntil:
+    visible: 'BTC 30%'
+    timeout: 30000
 - scrollUntilVisible:
     element:
       id: 'backtest-return'

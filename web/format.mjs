@@ -3,7 +3,21 @@ import { SUPPLY_UNIT } from '../chain.mjs';
 const unit = Number(SUPPLY_UNIT);
 const plain = new Intl.NumberFormat('en-US', {maximumFractionDigits: 6});
 const short = new Intl.NumberFormat('en-US', {maximumFractionDigits: 2});
-const compactUsd = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD', notation:'compact', maximumFractionDigits: 1});
+// Compact dollars ($805.7M) and four significant digits ($0.008185) are written out: Intl's compact
+// notation and significant-digit options differ between engines, and Hermes, which runs the phone
+// app, ignores them.
+const scales = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K'], [1, '']];
+function compactUsd(value) {
+  let at = Math.max(0, scales.findIndex(([size]) => value >= size));
+  const scaled = () => Math.round(value / scales[at][0] * 10) / 10;
+  if (scaled() >= 1000 && at > 0) at--;
+  return '$' + scaled() + scales[at][1];
+}
+function fourDigits(value) {
+  if (!(value > 0)) return '0';
+  const rounded = Number(value.toPrecision(4));
+  return rounded.toFixed(Math.min(20, Math.max(0, 3 - Math.floor(Math.log10(rounded))))).replace(/\.?0+$/, '');
+}
 const MINUS = '−';
 
 export const number = value => plain.format(value);
@@ -31,10 +45,9 @@ export function signedAmount(value, digits = 2) {
 }
 export function price(value) {
   if (!Number.isFinite(value)) return '—';
-  const options = value >= 1000 ? {maximumFractionDigits: 0}
-    : value >= 1 ? {minimumFractionDigits: 2, maximumFractionDigits: 2}
-    : {maximumSignificantDigits: 4};
-  return '$' + value.toLocaleString('en-US', options);
+  if (value < 1) return '$' + fourDigits(value);
+  const digits = value >= 1000 ? 0 : 2;
+  return '$' + value.toLocaleString('en-US', {minimumFractionDigits: digits, maximumFractionDigits: digits});
 }
 export function percent(ratio, digits = 2) {
   if (!Number.isFinite(ratio)) return '—';
@@ -42,7 +55,7 @@ export function percent(ratio, digits = 2) {
   const text = Math.abs(value).toLocaleString('en-US', {minimumFractionDigits: digits, maximumFractionDigits: digits});
   return (value > 0 ? '+' : value < 0 && Number(text) !== 0 ? MINUS : '') + text + '%';
 }
-export const volume = value => Number.isFinite(value) && value > 0 ? compactUsd.format(value) : '—';
+export const volume = value => Number.isFinite(value) && value > 0 ? compactUsd(value) : '—';
 export const tone = value => value > 0 ? 'positive' : value < 0 ? 'negative' : '';
 export const clock = seconds => new Date(seconds * 1000).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false});
 export function countdown(seconds) {

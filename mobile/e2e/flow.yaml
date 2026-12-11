@@ -78,7 +78,7 @@ appId: com.deltaforesight.longtailindex
 # The keeper publishes the round's prices and the position opens.
 - extendedWaitUntil:
     visible: 'Open'
-    timeout: 150000
+    timeout: 240000
 - takeScreenshot: 08-position-open
 - tapOn:
     id: 'position-details'
@@ -93,7 +93,7 @@ appId: com.deltaforesight.longtailindex
 - tapOn: 'Authorize'
 - extendedWaitUntil:
     visible: 'Settled'
-    timeout: 180000
+    timeout: 240000
 - takeScreenshot: 10-position-settled
 
 # A shared index arrives as a link.

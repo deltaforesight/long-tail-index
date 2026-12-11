@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts the whole backend on this machine for the Android end-to-end run: a local validator with the
-# program loaded, an empty pool with 30-second rounds, and server.mjs (keeper, API, RPC proxy, faucet).
+# program loaded, an empty pool with 60-second rounds, and server.mjs (keeper, API, RPC proxy, faucet).
 # Run from the repository root after `npm ci`, `npm run build` and `npm run build:program`.
 set -euo pipefail
 logs="${1:-.local/e2e-logs}"
@@ -16,7 +16,9 @@ for attempt in $(seq 1 60); do
 done
 solana airdrop 5 "$(solana-keygen pubkey .local/validator/authority.json)" --url localhost
 solana airdrop 5 "$(solana-keygen pubkey .local/validator/oracle.json)" --url localhost
-ROUND_SECONDS=30 node --env-file=.local/validator/local.env scripts/initialize.mjs
+# A round must leave the keeper time to see an observation made after the round began and publish it
+# for five assets before the round's deadline; 30 seconds is too short on a busy runner.
+ROUND_SECONDS=60 node --env-file=.local/validator/local.env scripts/initialize.mjs
 # MARKET=synthetic (the default) replaces CoinGecko with mobile/e2e/fake-coingecko.mjs, so the run needs
 # no API key and no public rate limit. MARKET=live keeps the real API (a key in the environment is used).
 if [ "${MARKET:-synthetic}" = live ]; then

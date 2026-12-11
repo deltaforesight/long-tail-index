@@ -65,8 +65,13 @@ const market = (asset, now) => ({
   last_updated: new Date(now * 1000).toISOString(),
 })
 
+// CoinGecko reports when it last observed a price, and that is always some seconds ago. The program
+// rejects an observation newer than the chain's clock, which itself trails this machine's, so the
+// double keeps the same distance.
+const OBSERVATION_AGE = 8
+
 function answer(url) {
-  const now = Math.floor(Date.now() / 1000)
+  const now = Math.floor(Date.now() / 1000) - OBSERVATION_AGE
   const path = url.pathname.replace(/^\/api\/v3\//, '')
   const ids = (url.searchParams.get('ids') ?? '').split(',').filter(Boolean)
   if (path === 'simple/price') {

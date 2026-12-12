@@ -1,6 +1,8 @@
 # A whole trade on an emulator, signed by the Mobile Wallet Adapter test wallet (Fake Wallet):
 # connect, get test funds, open a long position, see it fill at the next price round, close it,
 # see it settle, load an index from a longtail:// link, and stake the reward tokens the loss minted.
+# With TRADE other than true it stops short of the faucet: it builds an index, connects the wallet
+# and loads the link, which costs the server it talks to nothing.
 appId: com.deltaforesight.longtailindex
 ---
 - launchApp:
@@ -46,55 +48,62 @@ appId: com.deltaforesight.longtailindex
     visible:
       id: 'wallet-address'
     timeout: 60000
-- tapOn:
-    id: 'fund'
-- extendedWaitUntil:
-    visible: 'Test funds received.*'
-    timeout: 60000
-- takeScreenshot: 04-wallet
+- takeScreenshot: 03b-wallet-connected
 
-# Open a long position on the demo index.
-- tapOn:
-    id: 'tab-trade'
-- tapOn:
-    id: 'go-long'
-- extendedWaitUntil:
-    visible: 'Open long'
-    timeout: 60000
-- takeScreenshot: 05-order
-- tapOn:
-    id: 'submit-order'
-- extendedWaitUntil:
-    visible: 'Authorize'
-    timeout: 60000
-- takeScreenshot: 06-wallet-sign
-- tapOn: 'Authorize'
-- extendedWaitUntil:
-    visible:
-      id: 'position-status'
-    timeout: 60000
-- takeScreenshot: 07-position-opening
+# Everything that spends test funds. Each run funds a new wallet from the server's faucet.
+- runFlow:
+    when:
+      true: ${TRADE == 'true'}
+    commands:
+      - tapOn:
+          id: 'fund'
+      - extendedWaitUntil:
+          visible: 'Test funds received.*'
+          timeout: 60000
+      - takeScreenshot: 04-wallet
 
-# The keeper publishes the round's prices and the position opens.
-- extendedWaitUntil:
-    visible: 'Open'
-    timeout: 300000
-- takeScreenshot: 08-position-open
-- tapOn:
-    id: 'position-details'
-- takeScreenshot: 09-position-legs
+      # Open a long position on the demo index.
+      - tapOn:
+          id: 'tab-trade'
+      - tapOn:
+          id: 'go-long'
+      - extendedWaitUntil:
+          visible: 'Open long'
+          timeout: 60000
+      - takeScreenshot: 05-order
+      - tapOn:
+          id: 'submit-order'
+      - extendedWaitUntil:
+          visible: 'Authorize'
+          timeout: 60000
+      - takeScreenshot: 06-wallet-sign
+      - tapOn: 'Authorize'
+      - extendedWaitUntil:
+          visible:
+            id: 'position-status'
+          timeout: 60000
+      - takeScreenshot: 07-position-opening
 
-# Close it and wait for settlement.
-- tapOn:
-    id: 'close-position'
-- extendedWaitUntil:
-    visible: 'Authorize'
-    timeout: 60000
-- tapOn: 'Authorize'
-- extendedWaitUntil:
-    visible: 'Settled'
-    timeout: 300000
-- takeScreenshot: 10-position-settled
+      # The keeper publishes the round's prices and the position opens.
+      - extendedWaitUntil:
+          visible: 'Open'
+          timeout: 300000
+      - takeScreenshot: 08-position-open
+      - tapOn:
+          id: 'position-details'
+      - takeScreenshot: 09-position-legs
+
+      # Close it and wait for settlement.
+      - tapOn:
+          id: 'close-position'
+      - extendedWaitUntil:
+          visible: 'Authorize'
+          timeout: 60000
+      - tapOn: 'Authorize'
+      - extendedWaitUntil:
+          visible: 'Settled'
+          timeout: 300000
+      - takeScreenshot: 10-position-settled
 
 # A shared index arrives as a link.
 - openLink: 'longtail://i?i=bitcoin~6000,ethereum~4000'
@@ -113,7 +122,7 @@ appId: com.deltaforesight.longtailindex
 - takeScreenshot: 12-pool
 - runFlow:
     when:
-      true: ${MARKET != 'live'}
+      true: ${TRADE == 'true' && MARKET != 'live'}
     commands:
       - scrollUntilVisible:
           element:

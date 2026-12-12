@@ -9,6 +9,9 @@ inputs:
   market:
     description: synthetic for the local stack of mobile/e2e/stack.sh, live for an APK that talks to the public server
     default: synthetic
+  trade:
+    description: false stops before the faucet and spends none of the server's test funds
+    default: 'true'
   output:
     description: Folder that receives the screenshots, recordings and logs
     required: true
@@ -37,12 +40,13 @@ runs:
         echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
         sudo udevadm control --reload-rules
         sudo udevadm trigger --name-match=kvm
-    - name: Run the trade
+    - name: Drive the app
       uses: reactivecircus/android-emulator-runner@v2
       env:
         APK: ${{ inputs.apk }}
         OUT: ${{ inputs.output }}
         MARKET: ${{ inputs.market }}
+        TRADE: ${{ inputs.trade }}
         MAESTRO_CLI_NO_ANALYTICS: 1
       with:
         api-level: 35

@@ -1,7 +1,7 @@
 name: Android app
 # Builds the Seeker / Android app and proves it end to end on an emulator: the release APK, the Mobile
 # Wallet Adapter test wallet, a local validator with the program, and the server with its keeper.
-# With a public server address it then builds the signed APK and trades with it against that server.
+# With a public server address it then builds the APK for phones, runs it against that server and signs it.
 # It runs for changes to the app and to the code the app bundles. The server and the program have their
 # own checks in check.yml; start this one by hand after a change there that the phone would notice.
 on:
@@ -18,6 +18,10 @@ on:
       api_url:
         description: HTTPS address of the server the release APK talks to (default is the MOBILE_API_URL variable)
         required: false
+      live_trade:
+        description: Also trade on Devnet through that server (funds a new wallet from its faucet)
+        type: boolean
+        default: false
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
@@ -121,9 +125,10 @@ jobs:
           path: ${{ runner.temp }}/e2e-output
           if-no-files-found: warn
 
-  # The APK people install: the same code, pointed at the public server and signed with the release key.
-  release:
-    name: Build the signed release APK
+  # The APK people install: the same code, pointed at the public server. Gradle signs it with the
+  # template's debug key, which is public; the last job replaces that signature.
+  phone:
+    name: Build the APK for phones
     needs: emulator
     if: ${{ (inputs.api_url || vars.MOBILE_API_URL) != '' }}
     runs-on: ubuntu-latest
@@ -132,52 +137,53 @@ jobs:
       EXPO_PUBLIC_API_URL: ${{ inputs.api_url || vars.MOBILE_API_URL }}
     steps:
       - uses: actions/checkout@v4
+      # The same sources as the emulator APK's key, and the address the bundle carries.
+      - name: Look for an APK built from the same app sources for the same server
+        id: apk
+        uses: actions/cache@v4
+        with:
+          path: mobile/long-tail-index-debug-key.apk
+          key: phone-apk-${{ hashFiles('mobile/app/**', 'mobile/components/**', 'mobile/lib/**', 'mobile/shared/**', 'mobile/assets/**', 'mobile/*.js', 'mobile/*.json', 'chain.mjs', 'index-math.mjs', 'web/format.mjs') }}-${{ env.EXPO_PUBLIC_API_URL }}
       - name: Free disk space
+        if: steps.apk.outputs.cache-hit != 'true'
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
       - uses: actions/setup-node@v4
+        if: steps.apk.outputs.cache-hit != 'true'
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: mobile/package-lock.json
       - uses: actions/setup-java@v4
+        if: steps.apk.outputs.cache-hit != 'true'
         with:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+        if: steps.apk.outputs.cache-hit != 'true'
         with:
           cache-read-only: false
       - run: npm ci
+        if: steps.apk.outputs.cache-hit != 'true'
         working-directory: mobile
       - name: Build the APK for phones and emulators
+        if: steps.apk.outputs.cache-hit != 'true'
         working-directory: mobile
         run: |
           case "$EXPO_PUBLIC_API_URL" in https://*) ;; *) echo 'The release APK needs an https:// server address.' >&2; exit 1 ;; esac
           npx expo prebuild --platform android --no-install
           (cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --stacktrace)
-          cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/unsigned.apk"
-      - name: Sign it with the release key
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: |
-          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then echo 'The signing key is not configured (ANDROID_KEYSTORE_BASE64).' >&2; exit 1; fi
-          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
-          "$tools/apksigner" sign --ks "$RUNNER_TEMP/release.p12" --ks-type PKCS12 --ks-key-alias longtail \
-            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --out "$RUNNER_TEMP/long-tail-index.apk" "$RUNNER_TEMP/unsigned.apk"
-          rm "$RUNNER_TEMP/release.p12"
-          "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/long-tail-index.apk"
-          "$tools/aapt2" dump badging "$RUNNER_TEMP/long-tail-index.apk" | grep -E "^package|sdkVersion|native-code|uses-permission"
+          cp android/app/build/outputs/apk/release/app-release.apk long-tail-index-debug-key.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: long-tail-index-apk
-          path: ${{ runner.temp }}/long-tail-index.apk
+          name: phone-apk-debug-key
+          path: mobile/long-tail-index-debug-key.apk
           if-no-files-found: error
 
-  # The same trade once more, with the APK people install and the server they reach: Devnet and live prices.
+  # That APK against the server people reach: Devnet and live prices. It stops before the faucet
+  # unless a manual run asks for the trade, because each trade funds a new wallet from the server's test funds.
   live:
-    name: Trade with the signed APK against the public server
-    needs: release
+    name: Run the phone APK against the public server
+    needs: phone
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -187,12 +193,13 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v4
         with:
-          name: long-tail-index-apk
+          name: phone-apk-debug-key
           path: ${{ runner.temp }}
       - uses: ./.github/actions/emulator-run
         with:
-          apk: ${{ runner.temp }}/long-tail-index.apk
+          apk: ${{ runner.temp }}/long-tail-index-debug-key.apk
           market: live
+          trade: ${{ inputs.live_trade && 'true' || 'false' }}
           output: ${{ runner.temp }}/e2e-output
       - uses: actions/upload-artifact@v4
         if: always()
@@ -200,3 +207,41 @@ jobs:
           name: live-run
           path: ${{ runner.temp }}/e2e-output
           if-no-files-found: warn
+
+  # The APK to hand out carries the release key's signature. Without the key the run still passes, with a warning.
+  release:
+    name: Sign the APK with the release key
+    needs: live
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: phone-apk-debug-key
+          path: ${{ runner.temp }}
+      - name: Sign it
+        id: sign
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          built="$RUNNER_TEMP/long-tail-index-debug-key.apk"
+          "$tools/aapt2" dump badging "$built" | grep -E "^package|sdkVersion|native-code|uses-permission"
+          "$tools/apksigner" verify --print-certs "$built"
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo '::warning title=No APK to hand out::The signing key is not configured (ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD).'
+            exit 0
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/release.p12" --ks-type PKCS12 --ks-key-alias longtail \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --out "$RUNNER_TEMP/long-tail-index.apk" "$built"
+          rm "$RUNNER_TEMP/release.p12"
+          "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/long-tail-index.apk"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.sign.outputs.signed == 'true'
+        with:
+          name: long-tail-index-apk
+          path: ${{ runner.temp }}/long-tail-index.apk
+          if-no-files-found: error

@@ -1,7 +1,7 @@
 name: Android app
 # Builds the Seeker / Android app and proves it end to end on an emulator: the release APK, the Mobile
 # Wallet Adapter test wallet, a local validator with the program, and the server with its keeper.
-# With a public server address it then builds the APK for phones, runs it against that server and signs it.
+# With a public server address it then builds the APK for phones, signs it and runs it against that server.
 # It runs for changes to the app and to the code the app bundles. The server and the program have their
 # own checks in check.yml; start this one by hand after a change there that the phone would notice.
 on:
@@ -126,7 +126,7 @@ jobs:
           if-no-files-found: warn
 
   # The APK people install: the same code, pointed at the public server. Gradle signs it with the
-  # template's debug key, which is public; the last job replaces that signature.
+  # template's debug key, which is public; the next job replaces that signature.
   phone:
     name: Build the APK for phones
     needs: emulator
@@ -179,41 +179,15 @@ jobs:
           path: mobile/long-tail-index-debug-key.apk
           if-no-files-found: error
 
-  # That APK against the server people reach: Devnet and live prices. It stops before the faucet
-  # unless a manual run asks for the trade, because each trade funds a new wallet from the server's test funds.
-  live:
-    name: Run the phone APK against the public server
-    needs: phone
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: actions/download-artifact@v4
-        with:
-          name: phone-apk-debug-key
-          path: ${{ runner.temp }}
-      - uses: ./.github/actions/emulator-run
-        with:
-          apk: ${{ runner.temp }}/long-tail-index-debug-key.apk
-          market: live
-          trade: ${{ inputs.live_trade && 'true' || 'false' }}
-          output: ${{ runner.temp }}/e2e-output
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: live-run
-          path: ${{ runner.temp }}/e2e-output
-          if-no-files-found: warn
-
-  # The APK to hand out carries the release key's signature. Without the key the run still passes, with a warning.
+  # The APK to hand out carries the release key's signature. Without the key the run goes on with the
+  # debug-key build and a warning.
   release:
     name: Sign the APK with the release key
-    needs: live
+    needs: phone
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -245,3 +219,38 @@ jobs:
           name: long-tail-index-apk
           path: ${{ runner.temp }}/long-tail-index.apk
           if-no-files-found: error
+
+  # The APK people install against the server they reach: Devnet and live prices. A wallet checks the
+  # app's signature against the server's /.well-known/assetlinks.json, so only the release-key APK shows
+  # as verified. The run stops before the faucet unless a manual run asks for the trade, because each
+  # trade funds a new wallet from the server's test funds.
+  live:
+    name: Run the phone APK against the public server
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ARTIFACT: ${{ needs.release.outputs.signed == 'true' && 'long-tail-index-apk' || 'phone-apk-debug-key' }}
+      APK_FILE: ${{ needs.release.outputs.signed == 'true' && 'long-tail-index.apk' || 'long-tail-index-debug-key.apk' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: ${{ runner.temp }}
+      - uses: ./.github/actions/emulator-run
+        with:
+          apk: ${{ runner.temp }}/${{ env.APK_FILE }}
+          market: live
+          trade: ${{ inputs.live_trade && 'true' || 'false' }}
+          verified: ${{ needs.release.outputs.signed == 'true' }}
+          output: ${{ runner.temp }}/e2e-output
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-run
+          path: ${{ runner.temp }}/e2e-output
+          if-no-files-found: warn

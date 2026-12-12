@@ -76,7 +76,10 @@ const staticRoutes = {
   '/app.js': ['dist/app.js', 'text/javascript; charset=utf-8'],
   '/favicon.svg': ['web/favicon.svg', 'image/svg+xml'],
   // What a wallet shows beside the app's name when the Android app asks it to connect.
-  '/icon.png': ['web/icon.png', 'image/png']
+  '/icon.png': ['web/icon.png', 'image/png'],
+  // How that wallet checks that the app asking is the one signed with the release key. Mobile Wallet
+  // Adapter's verifier accepts this type only as written, without a charset.
+  '/.well-known/assetlinks.json': ['web/assetlinks.json', 'application/json']
 };
 const contentPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; "
   + "img-src 'self' data: https://coin-images.coingecko.com https://assets.coingecko.com; frame-ancestors 'none'; base-uri 'none'";

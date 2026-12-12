@@ -42,7 +42,7 @@ release)
   done
   aws ssm get-command-invocation --command-id "$command" --instance-id "$instance" \
     --query '[Status,StandardOutputContent,StandardErrorContent]' --output text
-  [[ $status == Success ]]
+  [[ $status == Success ]] || exit 1
   url=$(output Url)
   for attempt in $(seq 30); do
     curl --silent --fail --max-time 10 "$url/healthz" && echo " $url" && exit 0

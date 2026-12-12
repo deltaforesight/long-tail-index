@@ -135,7 +135,7 @@ The settled short shown earlier and the long below are one index traded from bot
 - **What a phone adds.** A notification when the price round of an order or a close arrives, haptics on fills and settlements, dragging across the backtest to read any hour, sharing an index as a QR code and scanning one with the camera, and `longtail://` links that open the app on an index.
 - **No key in the APK.** The app holds one setting, the server's address. The CoinGecko key and the RPC endpoint stay on the server.
 
-CI builds the release APK and runs it on an emulator with the Mobile Wallet Adapter test wallet, a local validator, the program and the keeper: connect, get test funds, open a long, see it fill at the next round, close it, see it settle, load an index from a link and stake the reward tokens (`mobile/e2e`, `.github/workflows/android.yml`). Given the public server's address, the same workflow signs the APK for phones and repeats the trade with it on Devnet.
+CI builds the release APK and runs it on an emulator with the Mobile Wallet Adapter test wallet, a local validator, the program and the keeper: connect, get test funds, open a long, see it fill at the next round, close it, see it settle, load an index from a link and stake the reward tokens (`mobile/e2e`, `.github/workflows/android.yml`). Given the public server's address, the same workflow builds the APK for phones, runs it against that server on Devnet and signs it. That run stops before the faucet; the trade on Devnet is a manual run, because each one funds a new wallet from the server's test funds.
 
 ## Numbers and risk
 

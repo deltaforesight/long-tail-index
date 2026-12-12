@@ -2,7 +2,8 @@
 # Runs on a booted Android emulator: installs the app and the Mobile Wallet Adapter test wallet, then
 # drives a whole trade with Maestro. Screenshots, a screen recording and the device log land in $OUT.
 # MARKET=synthetic (the default) expects the local stack of stack.sh; MARKET=live is for an APK that
-# talks to a public server on Devnet.
+# talks to a public server on Devnet. TRADE=false stops before the faucet, so the run spends none of
+# that server's test funds.
 set -uo pipefail
 app=com.deltaforesight.longtailindex
 apk="${APK:?path of the app APK}"
@@ -35,7 +36,7 @@ clocks() {
 market="${MARKET:-synthetic}"
 [ "$market" = live ] || clocks
 cd "$out"
-maestro test -e MARKET="$market" --format junit --output "$out/report.xml" "$flows/flow.yaml"
+maestro test -e MARKET="$market" -e TRADE="${TRADE:-true}" --format junit --output "$out/report.xml" "$flows/flow.yaml"
 status=$?
 [ "$market" = live ] || clocks
 

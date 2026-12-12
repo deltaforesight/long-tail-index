@@ -12,6 +12,9 @@ inputs:
   trade:
     description: false stops before the faucet and spends none of the server's test funds
     default: 'true'
+  verified:
+    description: true when the wallet must report the app as verified, which takes the release-key APK
+    default: 'false'
   output:
     description: Folder that receives the screenshots, recordings and logs
     required: true
@@ -47,6 +50,7 @@ runs:
         OUT: ${{ inputs.output }}
         MARKET: ${{ inputs.market }}
         TRADE: ${{ inputs.trade }}
+        VERIFIED: ${{ inputs.verified }}
         MAESTRO_CLI_NO_ANALYTICS: 1
       with:
         api-level: 35

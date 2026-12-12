@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.deltaforesight.longtailindex",
+      "sha256_cert_fingerprints": [
+        "BF:94:A2:48:31:A3:95:DB:14:BD:73:3D:EB:72:D2:59:6C:6A:DE:1D:63:A5:C3:C6:3C:AF:60:38:20:FD:67:80"
+      ]
+    }
+  }
+]

@@ -1,6 +1,6 @@
 # Solana dApp Store listing
 
-Copy and previews for the guided builder. Use the corresponding release-signed APK when uploading this version in the Publisher Portal.
+Copy and previews for the guided builder. Use the [signed APK](https://github.com/deltaforesight/long-tail-index/releases/latest/download/long-tail-index.apk) when uploading this version in the Publisher Portal.
 
 | Field             | Value                                                 |
 | ----------------- | ----------------------------------------------------- |

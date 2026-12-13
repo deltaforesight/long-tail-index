@@ -458,4 +458,9 @@ dialog::backdrop { background: #0a0810c4; backdrop-filter: blur(3px); }
   #asset-dialog .dialog-head, .builder-step, .builder-content, .builder-footer { padding-inline: 14px; }
   .asset-table .asset-identity .asset-mark { display: none; }
 }
+@media (max-width: 350px) {
+  .top-actions .network { max-width: 74px; white-space: normal; line-height: 1.15; }
+  .top-actions .network::before { flex: 0 0 6px; }
+  .top-actions .wallet-button { padding-inline: 8px; }
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }

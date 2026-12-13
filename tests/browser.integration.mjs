@@ -207,6 +207,8 @@ try {
   await shared.reload();
   await linkedText('[data-id="bitcoin"] .index-weight', '45%');
   await linkedText('[data-id="solana"] .index-weight', '55%');
+  await shared.setViewportSize({width: 320, height: 700});
+  assert.equal(await shared.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
   assert.deepEqual(sharedErrors, []);
 
   console.log(JSON.stringify({owner, position: position.key, before: String(collateral),

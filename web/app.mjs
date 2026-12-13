@@ -1,5 +1,5 @@
 import { Connection, Keypair, PublicKey, Transaction } from '@solana/web3.js';
-import { claimRewardsIx, closeIx, coinIdValid, ensureAta, fixedUnits, maxProfit, MARGIN_MAX, MARGIN_MIN, MAX_EXPOSURE,
+import { claimRewardsIx, closeIx, coinIdValid, ensureAta, fixedUnits, maxProfit, maxOrderMargin, MARGIN_MAX, MARGIN_MIN, MAX_EXPOSURE, MAJORS_INDEX, LEVERAGE_OPTIONS, STANDARD_LEVERAGE, eligibleLeverage, firstExitRound, lossMove, profitMove,
   nextRound, openIx, positionKey, PRESET, PRICE_UNIT, quoteDeadline, rawPrice, rewardKey, settlePnl, stakeIx,
   SUPPLY_UNIT } from '../chain.mjs';
 import { equalIndexWeights, indexFromTheme, indexSeries, isIndexReady, parseWeightPercent, payoff,
@@ -50,6 +50,7 @@ let searchRequest = 0;
 let searchTimer;
 let positionsKey;
 const SEEKER_THEME = 'seeker-index';
+const MAJORS_THEME = 'majors-index';
 let pickerTheme = '';
 let searchAssets = [];
 let searchNotice = '';
@@ -308,8 +309,8 @@ const weightMap = entries => new Map(entries.map(leg => [leg.id, String(leg.weig
 const hasEqualWeights = entries => equalIndexWeights(entries).every((leg, i) => leg.weight === entries[i].weight);
 const draftLegs = () => weightMode === 'equal' ? equalIndexWeights(selected)
   : selected.map(({id, symbol, name}) => ({id, symbol, name, weight: parseWeightPercent(weightInputs.get(id) ?? '')}));
-const presetIndex = () => pickerTheme === SEEKER_THEME ? SEEKER_INDEX : PRESET;
-const suggestedIndex = () => pickerTheme && pickerTheme !== SEEKER_THEME ? indexFromTheme(searchAssets) : presetIndex();
+const presetIndex = () => pickerTheme === SEEKER_THEME ? SEEKER_INDEX : pickerTheme === MAJORS_THEME ? MAJORS_INDEX : PRESET;
+const suggestedIndex = () => pickerTheme && pickerTheme !== SEEKER_THEME && pickerTheme !== MAJORS_THEME ? indexFromTheme(searchAssets) : presetIndex();
 
 function renderSelected() {
   const ids = new Set(selected.map(asset => asset.id));
@@ -373,7 +374,7 @@ async function showTheme(id) {
   pickerTheme = id;
   const request = ++searchRequest;
   for (const chip of $('picker-themes').children) chip.setAttribute('aria-pressed', String(chip.dataset.theme === id));
-  if (!id || id === SEEKER_THEME) {
+  if (!id || id === SEEKER_THEME || id === MAJORS_THEME) {
     const preset = presetIndex();
     renderSearch(preset.map(asset => ({...asset, ...meta.get(asset.id)})));
     loadAssetDetails(preset.map(asset => asset.id));
@@ -415,7 +416,7 @@ async function lookup() {
 }
 
 function renderPickerThemes() {
-  $('picker-themes').replaceChildren(...[{ id: '', label: 'Example' }, { id: SEEKER_THEME, label: 'Seeker' }, ...config.themes].map(theme => {
+  $('picker-themes').replaceChildren(...[{ id: '', label: 'Example' }, { id: SEEKER_THEME, label: 'Seeker' }, { id: MAJORS_THEME, label: 'BTC + ETH' }, ...config.themes].map(theme => {
     const chip = el('button', theme.label, 'chip theme-chip');
     chip.type = 'button';
     chip.dataset.theme = theme.id;
@@ -544,8 +545,8 @@ function renderChart() {
   // The same ticket, opened at the start of the window and closed now.
   const ticket = { long: pick('side') === 'long', leverage: Number(pick('leverage')), margin: Number(amount($('margin').value)) / Number(SUPPLY_UNIT) };
   const replay = $('replay');
-  replay.hidden = !(ticket.margin > 0);
-  if (ticket.margin > 0) {
+  replay.hidden = ticket.margin <= 0 || ticket.leverage > STANDARD_LEVERAGE;
+  if (!replay.hidden) {
     const result = payoff(stats.change, ticket);
     const worst = Math.min(...series.points.map(point => payoff(point.value, ticket)));
     const outcome = el('b', signedAmount(result) + ' USDC', tone(result));
@@ -558,15 +559,16 @@ function renderChart() {
 
 /* ── Order ticket ──────────────────────────────────────────────────────── */
 
-function orderIssue(margin, available) {
+function orderIssue(margin, available, leverage) {
   if (legs.length < 2) return 'Add at least 2 assets';
   if (sumWeights() !== 10000 || legs.some(leg => leg.weight < 1)) return 'Set weights to 100%';
   const thin = legs.find(leg => quotes[leg.id] && !quotes[leg.id].liquid);
   if (thin) return `${thin.symbol} is under $100K volume`;
   if (!legs.every(leg => readyQuote(quotes[leg.id]))) return 'Waiting for CoinGecko prices';
   if (margin < MARGIN_MIN || margin > MARGIN_MAX) return 'Enter 1–100 USDC';
+  if (!eligibleLeverage(leverage, legs)) return 'Use a BTC, ETH or SOL basket above 10×';
   if (!state || !wallet) return '';
-  if (BigInt(state.pool.owed) + BigInt(state.pool.commitment) + maxProfit(margin) - BigInt(state.cash) > MAX_EXPOSURE) return 'Pool is at its exposure cap';
+  if (BigInt(state.pool.owed) + BigInt(state.pool.commitment) + maxProfit(margin, leverage) - BigInt(state.cash) > MAX_EXPOSURE) return 'Pool is at its exposure cap';
   if (available < margin) return 'Not enough test USDC';
   if (state.lamports < RENT_PER_ORDER) return 'Wallet needs test SOL';
   return '';
@@ -578,12 +580,14 @@ function renderOrder() {
   const available = BigInt(state?.units ?? 0);
   $('size').textContent = usdc(margin * BigInt(leverage));
   $('max-loss').textContent = signedUsdc(-margin);
-  $('max-profit').textContent = signedUsdc(maxProfit(margin));
-  const move = leverage === 1 ? '100%' : '50%';
-  $('max-loss-at').textContent = `if the index ${long ? 'falls' : 'rises'} ${move}`;
-  $('max-profit-at').textContent = `if it ${long ? 'rises' : 'falls'} ${move} · pool keeps 10% of gains`;
+  $('max-profit').textContent = signedUsdc(maxProfit(margin, leverage));
+  const direction = long ? 'falls' : 'rises';
+  $('max-loss-at').textContent = `if the index ${direction} ${number(lossMove(leverage) * 100)}%`;
+  $('max-profit-at').textContent = `if it ${long ? 'rises' : 'falls'} ${number(profitMove(leverage) * 100)}% · after 10% profit share`;
+  $('max-loss-label').textContent = leverage > STANDARD_LEVERAGE ? 'Loss at liquidation' : 'Max loss';
   $('balance').textContent = wallet && state ? usdc(available) : '—';
-  document.querySelector('[data-margin="max"]').disabled = !wallet || available < SUPPLY_UNIT;
+  const limit = state ? maxOrderMargin(available, leverage, state.cash, state.pool.owed, state.pool.commitment) : 0n;
+  document.querySelector('[data-margin="max"]').disabled = !wallet || limit < SUPPLY_UNIT;
   if (state) {
     const spare = BigInt(state.cash) - BigInt(state.pool.owed);
     const waiting = spare < 0n;
@@ -591,7 +595,7 @@ function renderOrder() {
     $('payout-state').className = waiting ? 'warning' : '';
     $('payout-note').textContent = spare > 0n ? 'Paid from pool cash, first in, first out' : 'Profit waits for later realized losses, first in, first out';
   }
-  const issue = orderIssue(margin, available);
+  const issue = orderIssue(margin, available, leverage);
   const action = `Open ${long ? 'long' : 'short'}`;
   $('order-label').textContent = busy ? 'Confirming…' : walletConnecting ? 'Connecting…'
     : !wallet ? 'Connect wallet' : !state ? 'Loading balance…' : issue || action;
@@ -618,7 +622,7 @@ function renderOrder() {
 
 /* ── Positions ─────────────────────────────────────────────────────────── */
 
-const stages = ['Opening', 'Open', 'Closing', 'Settled', 'Refunded'];
+const stages = ['Opening', 'Open', 'Close queued', 'Settled', 'Refunded', 'Liquidated'];
 const symbolOf = id => meta.get(id)?.symbol ?? id;
 function timer(until, before, after) {
   const node = el('span', '', 'position-timer');
@@ -633,7 +637,7 @@ function estimate(position) {
   const current = position.assets.map(id => quotes[id] ? rawPrice(quotes[id].usd) : 0n);
   if (current.some(value => value === 0n)) return null;
   return settlePnl({ entry: position.entry, exit: current, weights: position.weights, margin: position.margin,
-    leverage: position.leverage, long: position.long });
+    leverage: position.leverage, long: position.long, extended: position.extended });
 }
 function positionLegs(position) {
   const table = el('table', '', 'leg-table');
@@ -682,7 +686,7 @@ function positionDetails(position, expanded) {
   const wrap = el('div', '', 'leg-scroll');
   wrap.append(positionLegs(position));
   details.append(wrap);
-  if (position.status === 3) {
+  if (position.status === 3 || position.status === 5) {
     const stats = el('dl', '', 'settlement');
     const metric = (title, value, note = '') => {
       const group = el('div');
@@ -722,7 +726,7 @@ function positionCard(position, expanded) {
   collateral.append(el('span', 'Collateral'), el('strong', usdc(position.margin)));
   const result = el('div', '', 'position-metric');
   const interval = state.pool.interval;
-  if (position.status === 3) {
+  if (position.status === 3 || position.status === 5) {
     const realized = BigInt(position.returned) - BigInt(position.margin) + BigInt(position.profit);
     result.append(el('span', 'Realized PnL'), el('strong', headlineUsdc(realized), tone(Number(realized))),
       el('small', percent(Number(realized) / Number(BigInt(position.margin))) + ' on collateral'));
@@ -741,23 +745,23 @@ function positionCard(position, expanded) {
   stateGroup.append(badge);
   if (position.status === 0) {
     stateGroup.append(timer(position.openRound, 'Entry locks in ', now() > quoteDeadline(position.openRound, interval)
-      ? 'No complete price set: refunding' : 'Publishing CoinGecko prices'));
+      ? 'Waiting for collateral refund' : 'Publishing CoinGecko prices'));
   } else if (position.status === 2) {
     stateGroup.append(timer(position.closeRound, 'Exit locks in ', 'Publishing CoinGecko prices'));
   } else if (position.status === 1) {
-    stateGroup.append(el('span', 'Since ' + clock(position.openRound), 'position-timer'));
-  } else if (position.status === 3) {
+    stateGroup.append(el('span', 'Next eligible exit ' + clock(firstExitRound(now(), interval, position.activatedAt)), 'position-timer'));
+  } else if (position.status === 3 || position.status === 5) {
     stateGroup.append(el('span', 'Exit round ' + clock(position.closeRound), 'position-timer'));
   } else if (position.status === 4) {
-    stateGroup.append(el('span', 'A price was missing or under $100K volume', 'position-timer'));
+    stateGroup.append(el('span', 'Prices did not meet the entry requirements', 'position-timer'));
   }
   const action = el('div', '', 'position-action');
   if (position.status === 1) {
-    const close = el('button', 'Close', 'button outline');
+    const close = el('button', 'Queue close', 'button outline');
     close.type = 'button'; close.disabled = busy;
-    close.setAttribute('aria-label', 'Close');
+    close.setAttribute('aria-label', 'Queue close');
     close.onclick = () => void transact(owner => [closeIx(config.program, config.pool, owner, new PublicKey(position.key))],
-      () => 'Close requested: exit locks at ' + clock(nextRound(now(), interval)));
+      () => 'Close requested: exit locks at ' + clock(firstExitRound(now(), interval, position.activatedAt)));
     action.append(close);
   }
   row.append(heading, collateral, result, stateGroup, action);
@@ -1080,11 +1084,18 @@ $('query').oninput = () => {
   searchTimer = setTimeout(lookup, 250);
 };
 $('search').onsubmit = event => { event.preventDefault(); clearTimeout(searchTimer); void lookup(); };
+$('leverage-options').replaceChildren(...LEVERAGE_OPTIONS.map(value => {
+  const label = el('label');
+  const radio = el('input');
+  Object.assign(radio, { type:'radio', name:'leverage', value:String(value), checked:value === 1 });
+  label.append(radio, el('span', value.toLocaleString('en-US') + '×'));
+  return label;
+}));
 $('ticket').oninput = () => { renderOrder(); scheduleChart(); };
 for (const chip of document.querySelectorAll('[data-margin]')) {
   chip.onclick = () => {
-    const max = BigInt(state?.units ?? 0);
-    $('margin').value = chip.dataset.margin === 'max' ? String(Number(max < MARGIN_MAX ? max : MARGIN_MAX) / Number(SUPPLY_UNIT)) : chip.dataset.margin;
+    const max = state ? maxOrderMargin(state.units, Number(pick('leverage')), state.cash, state.pool.owed, state.pool.commitment) : 0n;
+    $('margin').value = chip.dataset.margin === 'max' ? String(Number(max) / Number(SUPPLY_UNIT)) : chip.dataset.margin;
     renderOrder(); scheduleChart();
   };
 }

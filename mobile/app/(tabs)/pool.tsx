@@ -33,7 +33,7 @@ function RoundCard({ interval }: { interval: number }) {
         </View>
       </View>
       <Txt size={13} color={color.muted}>
-        Orders and closes take the CoinGecko prices of the next round, so nobody trades against a stale price.
+        Orders use the next valid CoinGecko round. A queued close uses the first valid round after the 15-minute hold.
       </Txt>
     </Card>
   )

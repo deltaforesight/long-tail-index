@@ -1,0 +1,68 @@
+# Exercise 1,000× against the falling test market and keep a recording of the high-leverage ticket.
+appId: com.deltaforesight.longtailindex
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: 'Your index'
+    timeout: 120000
+- openLink: 'longtail://i?i=bitcoin~5000,ethereum~5000'
+- extendedWaitUntil:
+    visible:
+      id: 'index-weight-ethereum'
+      text: '50%'
+    timeout: 60000
+- tapOn:
+    id: 'tab-wallet'
+- tapOn:
+    id: 'connect'
+- extendedWaitUntil:
+    visible: 'Authorize'
+    timeout: 60000
+- takeScreenshot: 03-wallet-authorize
+- tapOn: 'Authorize'
+- extendedWaitUntil:
+    visible:
+      id: 'wallet-address'
+    timeout: 60000
+- tapOn:
+    id: 'fund'
+- extendedWaitUntil:
+    visible: 'Test funds received.*'
+    timeout: 60000
+- tapOn:
+    id: 'tab-trade'
+- tapOn:
+    id: 'go-long'
+- extendedWaitUntil:
+    visible: 'Open a position'
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: 'leverage-1000'
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: 'leverage-1000'
+- tapOn:
+    id: 'margin-1'
+- extendedWaitUntil:
+    visible: 'Open long'
+    timeout: 60000
+- takeScreenshot: 14-1000x-order
+- tapOn:
+    id: 'submit-order'
+- extendedWaitUntil:
+    visible: 'Authorize'
+    timeout: 60000
+- takeScreenshot: 06-wallet-sign-high
+- tapOn: 'Authorize'
+- extendedWaitUntil:
+    visible:
+      id: 'position-1'
+    timeout: 300000
+- takeScreenshot: 08-position-open
+- extendedWaitUntil:
+    visible: 'Liquidated'
+    timeout: 360000
+- takeScreenshot: 15-1000x-liquidated

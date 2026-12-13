@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useSyncExternalStore } from 'react'
 import type { Asset, Leg } from '@/lib/api'
 import { decodeIndex, encodeIndex } from '@/lib/index-ops'
-import { PRESET } from '@/shared/chain'
+import { LEVERAGE_OPTIONS, PRESET } from '@/shared/chain'
 
 export type Side = 'long' | 'short'
 export type RangeKey = '24h' | '7d' | '30d' | '90d'
@@ -10,7 +10,7 @@ type Saved = {
   index: string
   names: Record<string, [string, string]>
   side: Side
-  leverage: 1 | 2
+  leverage: number
   margin: string
   range: RangeKey
   alerts: boolean
@@ -19,7 +19,7 @@ export type State = {
   ready: boolean // the saved state has been read
   legs: Leg[]
   side: Side
-  leverage: 1 | 2
+  leverage: number
   margin: string // as typed, in USDC
   range: RangeKey
   alerts: boolean // notify when a position's price round arrives
@@ -86,7 +86,7 @@ export async function hydrate() {
         for (const leg of patch.legs) patch.meta[leg.id] ??= { id: leg.id, symbol: leg.symbol, name: leg.name }
       }
       if (saved.side === 'long' || saved.side === 'short') patch.side = saved.side
-      if (saved.leverage === 1 || saved.leverage === 2) patch.leverage = saved.leverage
+      if (saved.leverage !== undefined && LEVERAGE_OPTIONS.includes(saved.leverage)) patch.leverage = saved.leverage
       if (typeof saved.margin === 'string') patch.margin = saved.margin
       if (saved.range && ['24h', '7d', '30d', '90d'].includes(saved.range)) patch.range = saved.range
       if (typeof saved.alerts === 'boolean') patch.alerts = saved.alerts

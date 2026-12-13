@@ -58,7 +58,7 @@ const entry = await waitFor('entry',read,x=>x?.status===1||x?.status===4);
 assert.equal(entry.status,1,'The entry round expired before all prices arrived.');
 const closing = await sendFrom(connection,user,closeIx(program,pool,owner,position));
 console.log('Close requested:', closing);
-const final = await waitFor('settlement',read,x=>x?.status===3);
+const final = await waitFor('settlement',read,x=>x?.status===3, 900 + poolState.interval * 3 + 150);
 const claim = final.claim === NO_CLAIM ? null
   : readClaim((await connection.getAccountInfo(claimKey(program,pool,final.claim))).data);
 const received = await balance();

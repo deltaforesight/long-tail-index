@@ -16,6 +16,20 @@ export const MARGIN_MIN = SUPPLY_UNIT;
 export const MARGIN_MAX = 100n * SUPPLY_UNIT;
 export const PROFIT_SHARE = 0.9;
 export const QUOTE_WINDOW = 120;
+export const MIN_HOLD_SECONDS = 900;
+export const MAX_LEVERAGE = 1000;
+export const STANDARD_LEVERAGE = 10;
+export const HIGH_LEVERAGE_QUOTE_SKEW = 15;
+export const LEVERAGE_OPTIONS = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000];
+export const MAJORS_INDEX = [
+  { id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin', weight: 5000 },
+  { id: 'ethereum', symbol: 'ETH', name: 'Ethereum', weight: 5000 }
+];
+export const HIGH_LEVERAGE_ASSETS = ['bitcoin', 'ethereum', 'solana'];
+export const eligibleLeverage = (leverage, legs) => leverage <= STANDARD_LEVERAGE
+  || legs.every(leg => HIGH_LEVERAGE_ASSETS.includes(leg.id));
+export const profitMove = leverage => Math.max(1 / leverage, 0.1);
+export const lossMove = leverage => (leverage > STANDARD_LEVERAGE ? 0.5 : 1) / leverage;
 
 export const PRESET = [
   { id: 'hyperliquid', symbol: 'HYPE', name: 'Hyperliquid', weight: 2000 },
@@ -28,7 +42,19 @@ export const PRESET = [
 export const coinIdValid = id => typeof id === 'string' && /^[a-z0-9_.-]{1,64}$/.test(id);
 export const quoteDeadline = (round, interval) => round + Math.min(interval - 1, QUOTE_WINDOW);
 export const nextRound = (now, interval) => (Math.floor(now / interval) + 1) * interval;
-export const maxProfit = margin => BigInt(margin) * 9n / 10n;
+export const firstExitRound = (now, interval, activatedAt = 0) =>
+  nextRound(Math.max(now, activatedAt ? activatedAt + MIN_HOLD_SECONDS - 1 : now), interval);
+export const maxProfit = (margin, leverage = 1) => {
+  const collateral = BigInt(margin);
+  const tenPercentOfSize = collateral * BigInt(leverage) / 10n;
+  return (tenPercentOfSize > collateral ? tenPercentOfSize : collateral) * 9n / 10n;
+};
+export const maxOrderMargin = (balance, leverage, cash, owed, commitment) => {
+  const headroom = MAX_EXPOSURE + BigInt(cash) - BigInt(owed) - BigInt(commitment);
+  if (headroom < 0n) return 0n;
+  const limit = headroom * 100n / (9n * BigInt(Math.max(10, leverage)));
+  return [BigInt(balance), MARGIN_MAX, limit].reduce((a, b) => a < b ? a : b);
+};
 const pda = (program, ...seeds) => PublicKey.findProgramAddressSync(seeds, program)[0];
 const bytes = n => Buffer.from([Number(n)]);
 function u16(n) {
@@ -82,12 +108,14 @@ export function openIx(program, pool, user, { nonce, margin, leverage, long, leg
       || legs.reduce((total, x) => total + x.weight, 0) !== 10000) {
     throw Error('Select 2–5 distinct assets with weights totaling 100%.');
   }
+  if (!Number.isInteger(leverage) || leverage < 1 || leverage > MAX_LEVERAGE) throw Error('Use leverage between 1× and 1,000×.');
+  if (!eligibleLeverage(leverage, legs)) throw Error('Above 10×, use a basket of BTC, ETH and SOL.');
   const position = positionKey(program, pool, user, nonce);
   const ids = Buffer.concat([...legs.map(leg => fixedCoin(leg.id)), Buffer.alloc((5 - legs.length) * 64)]);
   const weights = Buffer.concat([...legs.map(leg => u16(leg.weight)), Buffer.alloc((5 - legs.length) * 2)]);
-  return instruction(program, 1, [signer(user, true), rw(pool), rw(position), rw(ata(user)),
+  return instruction(program, 13, [signer(user, true), rw(pool), rw(position), rw(ata(user)),
     rw(ata(position)), ro(ata(pool)), ro(token), ro(sys)],
-    u64(nonce), u64(margin), bytes(leverage), bytes(long), bytes(legs.length), ids, weights);
+    u64(nonce), u64(margin), u16(leverage), bytes(long), bytes(legs.length), ids, weights);
 }
 export async function publishIx(program, pool, oracle, id, round, price, updated, liquid) {
   return instruction(program, 2, [signer(oracle, true), ro(pool), rw(await quoteKey(program, pool, id, round)), ro(sys)],
@@ -95,9 +123,9 @@ export async function publishIx(program, pool, oracle, id, round, price, updated
 }
 export const activateIx = (program, pool, position, quotes) => instruction(program, 3, [ro(pool), rw(position), ...quotes.map(ro)]);
 export const closeIx = (program, pool, user, position) => instruction(program, 4, [signer(user), ro(pool), rw(position)]);
-export function settleIx(program, pool, payer, position, user, sequence, quotes) {
+export function settleIx(program, pool, payer, position, user, sequence, quotes, mark = false) {
   const mint = rewardKey(program, pool);
-  return instruction(program, 5, [signer(payer, true), rw(pool), rw(position), rw(ata(position)),
+  return instruction(program, mark ? 14 : 5, [signer(payer, true), rw(pool), rw(position), rw(ata(position)),
     rw(ata(user)), rw(ata(pool)), ro(token), rw(claimKey(program, pool, sequence)), rw(mint),
     rw(ata(user, mint)), ro(sys), ...quotes.map(ro)]);
 }
@@ -151,8 +179,11 @@ export function readPosition(data) {
   const weights = r.many(r.u16).slice(0, base.count);
   const entry = r.many(r.u64).slice(0, base.count);
   const exit = r.many(r.u64).slice(0, base.count);
-  return { ...base, assets, weights, entry, exit, returned: r.u64(), profit: r.u64(),
-    claim: r.u64(), reward: r.u64() };
+  const returned = r.u64(), profit = r.u64(), claim = r.u64(), reward = r.u64();
+  const high = r.byte();
+  return { ...base, leverage: base.leverage | ((high & 0x7f) << 8), extended: Boolean(high & 0x80),
+    assets, weights, entry, exit, returned, profit, claim, reward,
+    activatedAt: Number(r.u64()), markedRound: Number(r.u64()) };
 }
 export function readClaim(data) {
   const r = new Reader(data, 3, SIZE.claim);
@@ -168,7 +199,7 @@ export function readStake(data) {
 }
 // Mirrors `pnl` in program/src/lib.rs term for term (same order of operations, same truncation),
 // so an estimate made from published prices equals what the program settles.
-export function settlePnl({ entry, exit, weights, margin, leverage, long }) {
+export function settlePnl({ entry, exit, weights, margin, leverage, long, extended = true }) {
   const clamp = (value, limit) => value > limit ? limit : value < -limit ? -limit : value;
   let weighted = 0n;
   for (let i = 0; i < weights.length; i++) {
@@ -178,8 +209,13 @@ export function settlePnl({ entry, exit, weights, margin, leverage, long }) {
   const scale = 10_000_000_000_000n;
   const collateral = BigInt(margin);
   const raw = collateral * BigInt(leverage) * (long ? 1n : -1n) * clamp(weighted, scale) / scale;
-  const bounded = clamp(raw, collateral);
-  return bounded > 0n ? bounded * 9n / 10n : bounded;
+  if (raw <= 0n) {
+    if (extended && leverage > STANDARD_LEVERAGE && raw * 2n <= -collateral) return -collateral;
+    return raw < -collateral ? -collateral : raw;
+  }
+  const cap = maxProfit(collateral, extended ? leverage : 1);
+  const adjusted = raw * 9n / 10n;
+  return adjusted > cap ? cap : adjusted;
 }
 export function rawPrice(quote) {
   if (!Number.isFinite(quote) || quote <= 0 || quote > 100_000_000) return 0n;

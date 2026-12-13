@@ -15,11 +15,15 @@ import { color } from '@/lib/theme'
 import { toast } from '@/lib/toast'
 import { useConnect, useTransact } from '@/lib/transact'
 import {
-  MARGIN_MAX,
+  LEVERAGE_OPTIONS,
+  STANDARD_LEVERAGE,
+  lossMove,
+  profitMove,
   MARGIN_MIN,
   SUPPLY_UNIT,
   ensureAta,
   maxProfit,
+  maxOrderMargin,
   nextRound,
   openIx,
   positionKey,
@@ -49,8 +53,8 @@ export default function OrderScreen() {
   const collateral = amount(margin)
   const connected = Boolean(address)
   const available = BigInt(view?.units ?? 0)
-  const issue = orderIssue({ legs, quotes, margin: collateral, view, connected, time })
-  const move = leverage === 1 ? '100%' : '50%'
+  const limit = view ? maxOrderMargin(available, leverage, view.cash, view.pool.owed, view.pool.commitment) : 0n
+  const issue = orderIssue({ legs, quotes, margin: collateral, leverage, view, connected, time })
   const spare = view ? BigInt(view.cash) - BigInt(view.pool.owed) : 0n
   const round = view ? nextRound(time, view.pool.interval) : 0
   const needsFunds = connected && Boolean(view) && (available < MARGIN_MIN || view!.lamports < RENT_PER_ORDER)
@@ -105,8 +109,8 @@ export default function OrderScreen() {
     const basket = legs.map((leg) => leg.symbol).join(' · ')
     void notifyAtRound(
       interval,
-      `${long ? 'Long' : 'Short'} ${leverage}× entry prices locked`,
-      `${basket}: your position is open. Tap to follow it.`,
+      `${long ? 'Long' : 'Short'} ${leverage}× entry round`,
+      `${basket}: open Positions to check the fill.`,
     )
     router.back()
     router.navigate('/positions')
@@ -149,15 +153,23 @@ export default function OrderScreen() {
         onChange={(key) => update({ side: key })}
         testID="side"
       />
-      <Segmented
-        options={[
-          { key: 1, label: '1× leverage' },
-          { key: 2, label: '2× leverage' },
-        ]}
-        value={leverage}
-        onChange={(key) => update({ leverage: key })}
-        testID="leverage"
-      />
+      <Txt size={14} weight="600">
+        Leverage
+      </Txt>
+      <View style={styles.chips}>
+        {LEVERAGE_OPTIONS.map((value) => (
+          <Chip
+            key={value}
+            label={number(value) + '×'}
+            selected={value === leverage}
+            onPress={() => update({ leverage: value })}
+            testID={`leverage-${value}`}
+          />
+        ))}
+      </View>
+      <Txt size={12} color={color.muted}>
+        Above 10×, use a basket of BTC, ETH and SOL.
+      </Txt>
       <Card>
         <View style={styles.between}>
           <Txt size={14} color={color.muted}>
@@ -194,28 +206,27 @@ export default function OrderScreen() {
           ))}
           <Chip
             label="Max"
-            disabled={!connected || available < SUPPLY_UNIT}
-            onPress={() =>
-              update({ margin: String(Number(available < MARGIN_MAX ? available : MARGIN_MAX) / Number(SUPPLY_UNIT)) })
-            }
+            disabled={!connected || limit < SUPPLY_UNIT}
+            onPress={() => update({ margin: String(Number(limit) / Number(SUPPLY_UNIT)) })}
             testID="margin-max"
           />
         </View>
       </Card>
       <Card>
         <PayoffChart long={long} leverage={leverage} />
+        <Row label="Minimum hold" value="15 minutes" note="Queue a close once your position opens" />
         <Row label="Position size" value={usdc(collateral * BigInt(leverage))} />
         <Row
-          label="Max loss"
+          label={leverage > STANDARD_LEVERAGE ? 'Loss at liquidation' : 'Max loss'}
           value={signedUsdc(-collateral)}
           tint={color.rose}
-          note={`if the index ${long ? 'falls' : 'rises'} ${move}`}
+          note={`if the index ${long ? 'falls' : 'rises'} ${number(lossMove(leverage) * 100)}%`}
         />
         <Row
           label="Max profit"
-          value={signedUsdc(maxProfit(collateral))}
+          value={signedUsdc(maxProfit(collateral, leverage))}
           tint={color.mint}
-          note={`if it ${long ? 'rises' : 'falls'} ${move} · pool keeps 10% of gains`}
+          note={`if it ${long ? 'rises' : 'falls'} ${number(profitMove(leverage) * 100)}% · after 10% profit share`}
         />
         {view ? (
           <Row
@@ -256,5 +267,5 @@ const styles = StyleSheet.create({
     padding: 0,
     fontVariant: ['tabular-nums'],
   },
-  chips: { flexDirection: 'row', gap: 8 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 })

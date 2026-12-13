@@ -1,6 +1,6 @@
 // Index analytics shared by the browser and the tests. Everything here is display-side:
 // settlement itself only ever uses the prices the oracle publishes on-chain.
-import { PROFIT_SHARE } from './chain.mjs';
+import { lossMove, profitMove, PROFIT_SHARE, STANDARD_LEVERAGE } from './chain.mjs';
 
 const HOUR = 3600;
 export const RANGES = [
@@ -22,7 +22,9 @@ export function basketReturn(entry, exit, weights) {
 // PnL in collateral units for an index move, with the on-chain caps and profit share.
 export function payoff(move, { long, leverage, margin }) {
   const bounded = Math.max(-1, Math.min(1, move));
-  const raw = Math.max(-margin, Math.min(margin, margin * leverage * (long ? 1 : -1) * bounded));
+  const signed = bounded * (long ? 1 : -1);
+  if (leverage > STANDARD_LEVERAGE && signed <= -lossMove(leverage)) return -margin;
+  const raw = Math.max(-margin, margin * leverage * Math.min(signed, profitMove(leverage)));
   return raw > 0 ? raw * PROFIT_SHARE : raw;
 }
 

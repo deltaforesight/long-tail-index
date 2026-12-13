@@ -90,6 +90,9 @@ function Watchers() {
         if (result < 0n) failure()
         else success()
         toast(`${side} settled: ${headlineUsdc(result)}`)
+      } else if (position.status === 5) {
+        failure()
+        toast(`${side} liquidated: ${headlineUsdc(realized(position))}`, { error: true })
       } else if (position.status === 4) {
         toast(`${side} was not filled: collateral returned`, { error: true })
       }

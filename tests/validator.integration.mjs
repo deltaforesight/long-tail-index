@@ -24,11 +24,11 @@ const send = (key, ...ix) => sendFrom(connection, key, ...ix);
 const interval = (await info()).interval;
 const budget = fixedUnits('100');
 const clock = async () => connection.getBlockTime(await connection.getSlot('confirmed'));
-async function waitUntil(ready) {
-  for (let i = 0; i < interval + 25; i++) {
+async function waitUntil(ready, seconds = interval + 25) {
+  for (let i = 0; i < seconds; i += 2) {
     const now = await clock();
     if (now !== null && ready(now)) return;
-    await delay(1000);
+    await delay(2000);
   }
   throw Error('Validator did not reach the expected price round.');
 }
@@ -58,7 +58,7 @@ const enterRound = (await load(long,readPosition)).openRound;
 assert.equal((await load(short,readPosition)).openRound,enterRound);
 
 async function roundPrices(round, usd) {
-  await waitUntil(now => now >= round + 1);
+  await waitUntil(now => now >= round + 1, 900 + interval * 2 + 25);
   const prices = await Promise.all(PRESET.map(asset => publishIx(program,pool,oracle.publicKey,
     asset.id,round,rawPrice(usd),round,true)));
   await send(oracle,...prices);

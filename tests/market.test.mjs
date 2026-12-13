@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Keypair, Transaction } from '@solana/web3.js';
 import { ata, ensureAta, fixedUnits, openIx, poolKey, positionKey, PRESET, quoteKey, rawPrice } from '../chain.mjs';
+import { makeKeeper, synchronizedQuotes } from '../keeper.mjs';
 import { cacheAsync, coingecko } from '../market.mjs';
 
 test('five CoinGecko assets fit a signed Solana open request', async () => {
@@ -153,4 +154,29 @@ test('discovery calls are refused while forty are already waiting', async () => 
   release();
   assert.deepEqual(await Promise.all(calls), Array(40).fill([]));
   assert.deepEqual(await market.search('after the line clears'), []);
+});
+
+test('the keeper can start without an active round', async () => {
+  const poolAccount = {data: Buffer.concat([Buffer.from([1]), Buffer.alloc(191)])};
+  const keeper = makeKeeper({
+    connection: {
+      getAccountInfo: async () => poolAccount,
+      getProgramAccounts: async () => [],
+      getMultipleAccountsInfo: async () => [poolAccount, {data: Buffer.alloc(165)}],
+    },
+    program: Keypair.generate().publicKey,
+    pool: Keypair.generate().publicKey,
+    payer: Keypair.generate(),
+    market: {prices: () => { throw Error('No due orders should fetch prices'); }},
+  });
+  await keeper.tick();
+  assert.equal(keeper.status().failure, null);
+  assert.ok(keeper.status().lastTick);
+});
+
+test('a high-leverage snapshot requires every observation and at most 15 seconds of timestamp skew', () => {
+  assert.equal(synchronizedQuotes([{updated:120}, {updated:135}]), true);
+  assert.equal(synchronizedQuotes([{updated:120}, {updated:136}]), false);
+  assert.equal(synchronizedQuotes([{updated:120}, null]), false);
+  assert.equal(synchronizedQuotes([]), false);
 });

@@ -8,6 +8,8 @@ set -uo pipefail
 app=com.deltaforesight.longtailindex
 apk="${APK:?path of the app APK}"
 out="${OUT:-$PWD/e2e-output}"
+flow="${FLOW:-flow}"
+case "$flow" in flow|high-leverage) ;; *) echo "Unknown emulator flow" >&2; exit 2 ;; esac
 flows="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$out"
 
@@ -21,7 +23,7 @@ adb shell pm list packages | grep -E 'longtailindex|fakewallet'
 adb logcat -c
 adb logcat > "$out/logcat.txt" &
 logcat=$!
-(for part in 1 2 3 4 5; do adb shell screenrecord --time-limit 170 --bit-rate 3000000 "/sdcard/e2e-$part.mp4"; done) &
+(for part in 1 2 3 4 5 6 7 8 9 10 11; do adb shell screenrecord --time-limit 170 --bit-rate 3000000 "/sdcard/e2e-$part.mp4"; done) &
 recorder=$!
 
 # The program compares price timestamps with the chain's clock, so a validator that falls far behind
@@ -36,7 +38,7 @@ clocks() {
 market="${MARKET:-synthetic}"
 [ "$market" = live ] || clocks
 cd "$out"
-maestro test -e MARKET="$market" -e TRADE="${TRADE:-true}" -e VERIFIED="${VERIFIED:-false}" --format junit --output "$out/report.xml" "$flows/flow.yaml"
+maestro test -e MARKET="$market" -e TRADE="${TRADE:-true}" -e VERIFIED="${VERIFIED:-false}" --format junit --output "$out/report.xml" "$flows/$flow.yaml"
 status=$?
 [ "$market" = live ] || clocks
 
@@ -45,7 +47,7 @@ adb exec-out screencap -p > "$out/last-screen.png" 2> /dev/null
 kill "$recorder" 2> /dev/null
 adb shell pkill -INT screenrecord 2> /dev/null
 sleep 3
-for part in 1 2 3 4 5; do adb pull "/sdcard/e2e-$part.mp4" "$out/" > /dev/null 2>&1; done
+for part in 1 2 3 4 5 6 7 8 9 10 11; do adb pull "/sdcard/e2e-$part.mp4" "$out/" > /dev/null 2>&1; done
 kill "$logcat" 2> /dev/null
 cp -r "$HOME/.maestro/tests" "$out/maestro-debug" 2> /dev/null
 mkdir -p "$out/screenshots"

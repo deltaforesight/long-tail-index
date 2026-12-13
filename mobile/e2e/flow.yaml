@@ -173,7 +173,7 @@ appId: com.deltaforesight.longtailindex
       - tapOn: 'Authorize'
       - extendedWaitUntil:
           visible: 'Settled'
-          timeout: 300000
+          timeout: 1200000
       - takeScreenshot: 10-position-settled
 
 # A shared index arrives as a link.

@@ -73,8 +73,12 @@ jobs:
           if-no-files-found: error
 
   emulator:
-    name: Trade on an emulator through Mobile Wallet Adapter
+    name: Local Android trade (${{ matrix.flow }})
     needs: apk
+    strategy:
+      fail-fast: false
+      matrix:
+        flow: [flow, high-leverage]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -100,6 +104,7 @@ jobs:
       - uses: ./.github/actions/emulator-run
         with:
           apk: ${{ runner.temp }}/long-tail-index-emulator.apk
+          flow: ${{ matrix.flow }}
           output: ${{ runner.temp }}/e2e-output
       - name: Keep the server logs with the run
         if: always()
@@ -109,7 +114,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: emulator-run
+          name: emulator-run-${{ matrix.flow }}
           path: ${{ runner.temp }}/e2e-output
           if-no-files-found: warn
 
@@ -117,7 +122,6 @@ jobs:
   # template's debug key, which is public; the next job replaces that signature.
   phone:
     name: Build the APK for phones
-    needs: emulator
     if: ${{ (inputs.api_url || vars.MOBILE_API_URL) != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90

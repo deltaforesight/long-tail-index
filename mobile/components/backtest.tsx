@@ -6,7 +6,7 @@ import type { History, Leg, Quotes } from '@/lib/api'
 import { amount } from '@/lib/market'
 import { update, useStore, type RangeKey } from '@/lib/store'
 import { color, legColors, toneColor } from '@/lib/theme'
-import { SUPPLY_UNIT } from '@/shared/chain'
+import { STANDARD_LEVERAGE, SUPPLY_UNIT } from '@/shared/chain'
 import { number, percent, signedAmount, tone } from '@/shared/format'
 import { RANGES, indexSeries, payoff, seriesStats, type Range, type Series } from '@/shared/index-math'
 
@@ -208,7 +208,7 @@ function Chart({
         <Metric label="Daily volatility" value={percent(stats.dailyVolatility).replace('+', '')} />
         <Metric label="Range" value={`${percent(stats.low, 1)} to ${percent(stats.high, 1)}`} />
       </View>
-      {collateral > 0 ? (
+      {collateral > 0 && ticket.leverage <= STANDARD_LEVERAGE ? (
         <Txt size={13} color={color.muted} testID="replay">
           {ticket.long ? 'Long' : 'Short'} {ticket.leverage}× with {number(collateral)} USDC, opened {opened}:{' '}
           <Txt size={13} weight="700" color={toneColor(tone(result))}>

@@ -4,6 +4,8 @@ Build your own index from any two to five assets CoinGecko prices — crypto, to
 
 **Live demo: <https://d357o3dngyshg1.cloudfront.net>** — open it, choose Demo wallet, and trade with test USDC. Nothing to install.
 
+**Android app: [install the APK](https://github.com/deltaforesight/long-tail-index/releases/latest/download/long-tail-index.apk)** — for a Solana Seeker or any Android phone with a Mobile Wallet Adapter wallet. Demo video and screens are under [The Android app](#the-android-app).
+
 It is for a trader with a view on a theme rather than a single coin: tokenized chip stocks against Bitcoin, today's top gainers reverting, an AI basket. Most of those assets have no perpetual market. Here an asset needs only a CoinGecko price and $100K of daily volume, because one pool takes the other side of every index and settlement uses CoinGecko's price.
 
 ![Index builder, backtest and order ticket](docs/screenshots/trade.png)

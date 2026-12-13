@@ -126,8 +126,7 @@ appId: com.deltaforesight.longtailindex
     timeout: 60000
 - takeScreenshot: 11-index-from-link
 
-# The synthetic market only falls, so the long lost and minted reward tokens: stake them. On live
-# prices the long may have won, and there is nothing to stake.
+# The synthetic market only falls, so the long lost and minted reward tokens: stake them.
 - tapOn:
     id: 'tab-pool'
 - takeScreenshot: 12-pool
@@ -159,3 +158,35 @@ appId: com.deltaforesight.longtailindex
             text: '0\.\d+'
           timeout: 60000
       - takeScreenshot: 13-staked
+
+# On live prices the long may have won, and then there is nothing to stake.
+- runFlow:
+    when:
+      true: ${TRADE == 'true' && MARKET == 'live'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: 'stake'
+          direction: DOWN
+          timeout: 30000
+      - takeScreenshot: 12b-rewards
+      - runFlow:
+          when:
+            visible:
+              id: 'reward-wallet'
+              text: '0\.\d+'
+          commands:
+            - tapOn:
+                id: 'stake-max'
+            - tapOn:
+                id: 'stake'
+            - extendedWaitUntil:
+                visible: 'Authorize'
+                timeout: 60000
+            - tapOn: 'Authorize'
+            - extendedWaitUntil:
+                visible:
+                  id: 'reward-staked'
+                  text: '0\.\d+'
+                timeout: 60000
+            - takeScreenshot: 13-staked

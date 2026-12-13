@@ -222,8 +222,8 @@ jobs:
 
   # The APK people install against the server they reach: Devnet and live prices. A wallet checks the
   # app's signature against the server's /.well-known/assetlinks.json, so only the release-key APK shows
-  # as verified. The run stops before the faucet unless a manual run asks for the trade, because each
-  # trade funds a new wallet from the server's test funds.
+  # as verified. Each trade funds a new wallet from the server's test funds, so the run stops before the
+  # faucet unless a manual run asks for the trade or the MOBILE_LIVE_TRADE_SHA variable names this commit.
   live:
     name: Run the phone APK against the public server
     needs: release
@@ -245,7 +245,7 @@ jobs:
         with:
           apk: ${{ runner.temp }}/${{ env.APK_FILE }}
           market: live
-          trade: ${{ inputs.live_trade && 'true' || 'false' }}
+          trade: ${{ (inputs.live_trade || vars.MOBILE_LIVE_TRADE_SHA == github.sha) && 'true' || 'false' }}
           verified: ${{ needs.release.outputs.signed == 'true' }}
           output: ${{ runner.temp }}/e2e-output
       - uses: actions/upload-artifact@v4

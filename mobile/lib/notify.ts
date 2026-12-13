@@ -39,8 +39,7 @@ export async function allowNotifications() {
   }
 }
 
-// Notifies when the next price round has been published. The round is counted on the server's clock and
-// the keeper publishes its prices a few seconds later; the alarm is set on the phone's own clock.
+// A reminder to check an order after its scheduled round. The alarm is set on the phone's clock.
 export async function notifyAtRound(interval: number, title: string, body: string, round = nextRound(now(), interval)) {
   if (!supported || !getState().alerts || !(await allowNotifications())) return
   const at = Date.now() / 1000 + (round - now()) + 12

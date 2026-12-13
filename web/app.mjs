@@ -582,8 +582,8 @@ function renderOrder() {
   $('max-loss').textContent = signedUsdc(-margin);
   $('max-profit').textContent = signedUsdc(maxProfit(margin, leverage));
   const direction = long ? 'falls' : 'rises';
-  $('max-loss-at').textContent = `if the index ${direction} ${number(lossMove(leverage) * 100, 3)}%`;
-  $('max-profit-at').textContent = `if it ${long ? 'rises' : 'falls'} ${number(profitMove(leverage) * 100, 3)}% · after 10% profit share`;
+  $('max-loss-at').textContent = `if the index ${direction} ${number(lossMove(leverage) * 100)}%`;
+  $('max-profit-at').textContent = `if it ${long ? 'rises' : 'falls'} ${number(profitMove(leverage) * 100)}% · after 10% profit share`;
   $('max-loss-label').textContent = leverage > STANDARD_LEVERAGE ? 'Loss at liquidation' : 'Max loss';
   $('balance').textContent = wallet && state ? usdc(available) : '—';
   const limit = state ? maxOrderMargin(available, leverage, state.cash, state.pool.owed, state.pool.commitment) : 0n;

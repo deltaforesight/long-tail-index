@@ -255,7 +255,6 @@ appId: com.deltaforesight.longtailindex
                 timeout: 60000
             - takeScreenshot: 13-staked
 
-
 # The app passes the full 16-bit leverage through MWA. The falling fixture liquidates it at a later round.
 - runFlow:
     when:

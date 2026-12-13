@@ -3,6 +3,9 @@ description: >-
   Boots an Android emulator, installs the APK and the Mobile Wallet Adapter test wallet, and drives
   mobile/e2e/flow.yaml with Maestro. Needs a checkout and Node.js.
 inputs:
+  flow:
+    description: Maestro flow file name inside mobile/e2e
+    default: flow
   apk:
     description: Path of the APK to install
     required: true
@@ -47,6 +50,7 @@ runs:
       uses: reactivecircus/android-emulator-runner@v2
       env:
         APK: ${{ inputs.apk }}
+        FLOW: ${{ inputs.flow }}
         OUT: ${{ inputs.output }}
         MARKET: ${{ inputs.market }}
         TRADE: ${{ inputs.trade }}

@@ -153,7 +153,10 @@ export default function OrderScreen() {
         onChange={(key) => update({ side: key })}
         testID="side"
       />
-      <View style={styles.chips} accessibilityLabel="Leverage">
+      <Txt size={14} weight="600">
+        Leverage
+      </Txt>
+      <View style={styles.chips}>
         {LEVERAGE_OPTIONS.map((value) => (
           <Chip
             key={value}

@@ -8,6 +8,8 @@ set -uo pipefail
 app=com.deltaforesight.longtailindex
 apk="${APK:?path of the app APK}"
 out="${OUT:-$PWD/e2e-output}"
+flow="${FLOW:-flow}"
+case "$flow" in flow|high-leverage) ;; *) echo "Unknown emulator flow" >&2; exit 2 ;; esac
 flows="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$out"
 
@@ -36,7 +38,7 @@ clocks() {
 market="${MARKET:-synthetic}"
 [ "$market" = live ] || clocks
 cd "$out"
-maestro test -e MARKET="$market" -e TRADE="${TRADE:-true}" -e VERIFIED="${VERIFIED:-false}" --format junit --output "$out/report.xml" "$flows/flow.yaml"
+maestro test -e MARKET="$market" -e TRADE="${TRADE:-true}" -e VERIFIED="${VERIFIED:-false}" --format junit --output "$out/report.xml" "$flows/$flow.yaml"
 status=$?
 [ "$market" = live ] || clocks
 

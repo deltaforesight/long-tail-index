@@ -135,6 +135,15 @@ try {
   assert.equal(entry.leverage, 2);
   assert.deepEqual(entry.weights, [2100, 2900, 2000, 1500, 1500]);
   assert.equal(BigInt(entry.margin), margin);
+
+  // Editing the next index must leave the open position's original allocation intact.
+  await page.locator('#build-index').click();
+  await page.getByRole('checkbox', {name: 'BTC · Bitcoin', exact: true}).click();
+  await page.getByRole('checkbox', {name: 'HYPE · Hyperliquid', exact: true}).click();
+  await page.locator('#builder-next').click();
+  await page.locator('#builder-apply').click();
+  await waitText('#asset-count', '2 assets');
+  assert.deepEqual((await getView()).positions[0].weights, entry.weights);
   await page.getByRole('button', {name: 'Close', exact: true}).click();
   await page.locator('.status-badge', {hasText: 'Settled'}).waitFor({timeout: roundMs * 4 + 45000});
   const settled = await getView();
@@ -175,6 +184,30 @@ try {
   const count = Number((await visitor.locator('#asset-count').textContent()).split(' ')[0]);
   assert.ok(count >= 2 && count <= 5);
   assert.deepEqual(visitorErrors, []);
+
+  // Applying changes to a linked index makes the edited allocation survive a reload.
+  const shared = await browser.newPage();
+  const sharedErrors = watch(shared);
+  const linked = new URL(origin);
+  linked.searchParams.set('i', 'bitcoin~6000,solana~4000');
+  linked.searchParams.set('source', 'test');
+  linked.hash = 'trade';
+  await shared.goto(linked.href);
+  const linkedText = waiter(shared);
+  await linkedText('[data-id="bitcoin"] .index-weight', '60%');
+  await shared.locator('#edit-index').click();
+  await shared.locator('#builder-next').click();
+  await shared.getByLabel('BTC weight', {exact:true}).fill('45');
+  await shared.getByLabel('SOL weight', {exact:true}).fill('55');
+  await shared.locator('#builder-apply').click();
+  const applied = new URL(shared.url());
+  assert.equal(applied.searchParams.has('i'), false);
+  assert.equal(applied.searchParams.get('source'), 'test');
+  assert.equal(applied.hash, '#trade');
+  await shared.reload();
+  await linkedText('[data-id="bitcoin"] .index-weight', '45%');
+  await linkedText('[data-id="solana"] .index-weight', '55%');
+  assert.deepEqual(sharedErrors, []);
 
   console.log(JSON.stringify({owner, position: position.key, before: String(collateral),
     afterDebit: String(collateral - margin), returned: position.returned, realized: String(realized),

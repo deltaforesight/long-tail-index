@@ -76,6 +76,12 @@ function setLegs(next) {
   legs = next;
   for (const leg of legs) if (!meta.has(leg.id)) meta.set(leg.id, { id: leg.id, symbol: leg.symbol, name: leg.name });
   store('lti.index', legs);
+  // A shared link seeds the index. Once an edit is applied, reload the saved allocation.
+  const url = new URL(location.href);
+  if (url.searchParams.has('i')) {
+    url.searchParams.delete('i');
+    history.replaceState(history.state, '', url);
+  }
   renderAssets();
   void updateQuotes();
   void loadDetails();

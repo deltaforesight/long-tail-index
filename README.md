@@ -29,7 +29,11 @@ A visitor without a wallet extension can use the demo wallet: a burner key kept 
 
 `mobile/` is a native Android app for the Solana Seeker and for any Android phone with a Mobile Wallet Adapter wallet. It does what the web app does (build an index, backtest it, open and close positions, follow the pool, stake rewards) and signs with the wallet on the phone.
 
-**[Install the APK](https://github.com/deltaforesight/long-tail-index/releases/latest/download/long-tail-index.apk)** (Android 7.0 or later, arm64). It trades on Devnet through the live server, and **Wallet → Get test funds** sends the test USDC and SOL for a first trade.
+**[Install the APK](https://github.com/deltaforesight/long-tail-index/releases/latest/download/long-tail-index.apk)** (Android 7.0 or later, arm64; x86_64 for emulators).
+
+1. Set up a Mobile Wallet Adapter wallet that supports Solana Devnet on the device. The demo uses [Solana Mobile’s official Fake Wallet](https://github.com/solana-mobile/mobile-wallet-adapter) as a separate test app on the emulator.
+2. Open Long Tail Index and choose **Wallet → Connect wallet**. Approve the connection in the wallet.
+3. Choose **Get test funds** for Devnet SOL and test USDC, then use **Trade** to open a position and **Positions** to close it.
 
 **[Watch the demo](https://youtu.be/t74rQffvaGc)** (2 min 16 s): the app builds an index, connects through Mobile Wallet Adapter, and opens and settles a position on Devnet.
 
@@ -37,7 +41,7 @@ A visitor without a wallet extension can use the demo wallet: a burner key kept 
 | --- | --- | --- | --- |
 | ![The index builder on Android](docs/screenshots/android-index.png) | ![The wallet verifying the app before it connects](docs/screenshots/android-wallet.png) | ![The order ticket on Android](docs/screenshots/android-order.png) | ![A settled position on Android](docs/screenshots/android-settled.png) |
 
-These screens are one run of that APK on an emulator in CI, at live prices: the Mobile Wallet Adapter test wallet verifies the app, and a long opens and settles on Devnet ([position](https://explorer.solana.com/address/AoL3z8hQut5DFXnsf2CyJvw52Nipu7Novx5Wj5cAjcfq?cluster=devnet)).
+These screens show an Android emulator run on Devnet with live prices. The Fake Wallet verifies the app, and the long position settles ([position](https://explorer.solana.com/address/AoL3z8hQut5DFXnsf2CyJvw52Nipu7Novx5Wj5cAjcfq?cluster=devnet)).
 
 ## Run it
 

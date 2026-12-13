@@ -19,6 +19,7 @@ export const QUOTE_WINDOW = 120;
 export const MIN_HOLD_SECONDS = 900;
 export const MAX_LEVERAGE = 1000;
 export const STANDARD_LEVERAGE = 10;
+export const HIGH_LEVERAGE_QUOTE_SKEW = 15;
 export const LEVERAGE_OPTIONS = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000];
 export const MAJORS_INDEX = [
   { id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin', weight: 5000 },

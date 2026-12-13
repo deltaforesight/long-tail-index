@@ -140,6 +140,7 @@ const colorOf = id => colors[Math.max(0, legs.findIndex(leg => leg.id === id)) %
 function assetMark(asset, color) {
   const mark = el('span', '', 'asset-mark');
   mark.setAttribute('aria-hidden', 'true');
+  mark.dataset.markAsset = asset.id;
   mark.style.setProperty('--asset-color', color);
   const letters = () => { mark.textContent = asset.symbol.slice(0, 2); };
   const image = meta.get(asset.id)?.image ?? asset.image;
@@ -242,23 +243,32 @@ async function updateQuotes() {
   renderPrices();
   scheduleChart();
 }
+function loadAssetDetails(ids) {
+  const unknown = [...new Set(ids)].filter(id => !meta.get(id)?.loaded).slice(0, 50);
+  if (!unknown.length) return;
+  for (const id of unknown) meta.set(id, {...meta.get(id), id, loaded: true});
+  api('/api/assets', {ids: unknown.join(',')}).then(list => {
+    for (const asset of list) meta.set(asset.id, {...meta.get(asset.id), ...asset, loaded: true});
+    legs = legs.map(leg => meta.get(leg.id)?.symbol ? {...leg, symbol: meta.get(leg.id).symbol, name: meta.get(leg.id).name} : leg);
+    positionsKey = null;
+    renderAssets();
+    // Replace the placeholders without replacing focused controls or the draft.
+    for (const mark of assetDialog.querySelectorAll('[data-mark-asset]')) {
+      const asset = meta.get(mark.dataset.markAsset);
+      if (asset?.image && !mark.querySelector('img')) {
+        mark.replaceWith(assetMark(asset, mark.style.getPropertyValue('--asset-color')));
+      }
+    }
+  }).catch(() => setTimeout(() => {
+    for (const id of unknown) meta.set(id, {...meta.get(id), loaded: false});
+    void loadDetails();
+  }, 30_000));
+}
+
 // Logos, market caps and price history arrive after the first paint and fill in as they land.
 async function loadDetails() {
   const held = (state?.positions ?? []).flatMap(position => position.assets);
-  const unknown = [...new Set([...legs.map(leg => leg.id), ...held])].filter(id => !meta.get(id)?.loaded);
-  if (unknown.length) {
-    for (const id of unknown) meta.set(id, {...meta.get(id), id, loaded: true});
-    api('/api/assets', {ids: unknown.slice(0, 50).join(',')}).then(list => {
-      for (const asset of list) meta.set(asset.id, {...meta.get(asset.id), ...asset, loaded: true});
-      legs = legs.map(leg => meta.get(leg.id)?.symbol ? {...leg, symbol: meta.get(leg.id).symbol, name: meta.get(leg.id).name} : leg);
-      positionsKey = null;
-      renderAssets();
-    }).catch(() => setTimeout(() => {
-      // One retry for this batch; until it fires the IDs stay marked, so a refresh does not ask again.
-      for (const id of unknown) meta.set(id, {...meta.get(id), loaded: false});
-      void loadDetails();
-    }, 30_000));
-  }
+  loadAssetDetails([...legs.map(leg => leg.id), ...held]);
   for (const { id } of legs) {
     if (histories[id] && histories[id] !== 'failed') continue;
     histories[id] = 'loading';
@@ -364,7 +374,9 @@ async function showTheme(id) {
   const request = ++searchRequest;
   for (const chip of $('picker-themes').children) chip.setAttribute('aria-pressed', String(chip.dataset.theme === id));
   if (!id || id === SEEKER_THEME) {
-    renderSearch(presetIndex().map(asset => ({...asset, ...meta.get(asset.id)})));
+    const preset = presetIndex();
+    renderSearch(preset.map(asset => ({...asset, ...meta.get(asset.id)})));
+    loadAssetDetails(preset.map(asset => asset.id));
     return;
   }
   renderSearch([], 'Loading from CoinGecko…');

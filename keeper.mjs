@@ -4,6 +4,12 @@ import { activateIx, advanceIx, ata, distributeIx, ensureAta, payIx, publishIx, 
 import { AccountLayout } from '@solana/spl-token';
 import { sendFrom } from './runtime.mjs';
 
+export function synchronizedQuotes(quotes) {
+  const times = quotes.map(quote => quote?.updated ?? 0);
+  return times.length > 0 && times.every(time => time > 0)
+    && Math.max(...times) - Math.min(...times) <= HIGH_LEVERAGE_QUOTE_SKEW;
+}
+
 export async function fetchPositions(connection, program, pool, owner) {
   const filters = [{dataSize: SIZE.position}, {memcmp: {offset: 34, bytes: pool.toBase58()}}];
   if (owner) filters.push({memcmp: {offset: 2, bytes: owner.toBase58()}});
@@ -54,12 +60,39 @@ export function makeKeeper({ connection, program, pool, payer, market, log = con
       }
     }
     const seen = new Set();
+    const highRound = active.find(order => order.leverage > STANDARD_LEVERAGE)?.round;
+    const coordinated = new Set(active.filter(order => order.round === highRound && order.leverage > STANDARD_LEVERAGE)
+      .flatMap(order => order.assets));
+    if (highRound && coordinated.size && Object.keys(quotes).length) {
+      const assets = [...coordinated];
+      const existing = await connection.getMultipleAccountsInfo(await quoteKeys(program, pool, assets, highRound));
+      const batch = assets.map((id, i) => existing[i] ? readQuote(existing[i].data) : quotes[id]);
+      const usable = batch.every(quote => quote && quote.updated >= highRound && quote.updated <= current);
+      if (usable && synchronizedQuotes(batch)) {
+        const instructions = await Promise.all(assets.flatMap((id, i) => existing[i] ? [] : [
+          publishIx(program, pool, payer.publicKey, id, highRound, rawPrice(batch[i].usd), batch[i].updated, batch[i].liquid),
+        ]));
+        if (instructions.length) {
+          try {
+            await send(...instructions);
+            for (const id of assets) seen.add(String(highRound) + '/' + id);
+          } catch (err) {
+            failure = 'A synchronized set of observations could not be published.';
+            log.warn('Synchronized quote publication failed:', String(err.message).split('\n')[0]);
+          }
+        }
+      }
+    }
     for (const order of active) {
       const keys = await quoteKeys(program, pool, order.assets, order.round);
       const existing = await connection.getMultipleAccountsInfo(keys);
       for (const [i, id] of order.assets.entries()) {
         const quote = quotes[id];
         const unique = String(order.round) + '/' + id;
+        // Keep these slots open for a coordinated set. A standard order may use the
+        // remaining time in the round when the high-leverage set could not be published.
+        if (order.round === highRound && coordinated.has(id)
+            && (order.leverage > STANDARD_LEVERAGE || current + 25 < quoteDeadline(highRound, settings.interval))) continue;
         if (existing[i] || seen.has(unique) || !quote || quote.updated < order.round || quote.updated > current) continue;
         try {
           await send(await publishIx(program, pool, payer.publicKey, id, order.round,
@@ -76,9 +109,7 @@ export function makeKeeper({ connection, program, pool, payer, market, log = con
         const keys = await quoteKeys(program, pool, order.assets, order.round);
         const data = await connection.getMultipleAccountsInfo(keys);
         const published = data.map(info => info && readQuote(info.data));
-        const times = published.map(quote => quote?.updated ?? 0);
-        const synchronized = order.leverage <= STANDARD_LEVERAGE
-          || Math.max(...times) - Math.min(...times) <= HIGH_LEVERAGE_QUOTE_SKEW;
+        const synchronized = order.leverage <= STANDARD_LEVERAGE || synchronizedQuotes(published);
         const complete = synchronized && published.every(quote => quote && (order.status !== 0 || quote.liquid));
         if (order.mark && (complete || current > quoteDeadline(order.round, settings.interval))) {
           settings = readPool((await connection.getAccountInfo(pool)).data);

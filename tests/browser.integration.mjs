@@ -76,26 +76,35 @@ try {
   await page.locator('#wallet-options button', {hasText: 'Phantom'}).click();
   await waitText('#balance', '5 USDC');
 
-  // Build: replace, remove, add and reweight assets.
-  await page.getByRole('button', {name: 'Replace asset', exact: true}).click();
-  assert.equal(await page.getByLabel('Replace', {exact: true}).inputValue(), 'sp500-xstock');
-  await page.getByLabel('Find CoinGecko assets').fill('solana');
-  await page.getByRole('button', {name: 'SOL · Solana', exact: true}).click();
-  assert.equal(await page.getByLabel('SOL weight', {exact: true}).inputValue(), '15');
-  await waitText('#weight-total', '100%');
-  await page.getByRole('button', {name: 'Remove SOL', exact: true}).click();
-  await waitText('#asset-count', '4 assets');
-  await waitText('#weight-total', '100%');
-  await page.getByRole('button', {name: 'Add asset', exact: true}).click();
-  await page.getByRole('button', {name: /^SPYX ·/}).click();
-  await page.getByRole('button', {name: 'Equal weight', exact: true}).click();
-  assert.equal(await page.getByLabel('BTC weight', {exact:true}).inputValue(), '20');
-  await page.getByRole('button', {name: 'Reset demo index', exact: true}).click();
+  // Walk through creation, cancel the draft, then edit the active index.
+  await page.locator('#build-index').click();
+  assert.equal(await page.locator('#builder-next').isEnabled(), false);
+  await page.getByRole('checkbox', {name: 'BTC · Bitcoin', exact: true}).click();
+  assert.equal(await page.locator('#builder-next').isEnabled(), false);
+  await page.getByRole('searchbox', {name: 'Search assets'}).fill('solana');
+  await page.getByRole('checkbox', {name: 'SOL · Solana', exact: true}).click();
+  await waitText('#builder-selected-count', '2 selected');
+  await page.locator('#builder-next').click();
+  assert.deepEqual(await page.locator('.builder-weight-field').allTextContents(), ['50%', '50%']);
+  await page.locator('#builder-custom').click();
+  await page.getByLabel('BTC weight', {exact:true}).fill('60');
+  await waitText('#builder-total', '110%');
+  assert.equal(await page.locator('#builder-apply').isEnabled(), false);
+  await page.getByLabel('SOL weight', {exact:true}).fill('40');
+  await page.locator('#builder-back').click();
+  await page.locator('#builder-next').click();
+  assert.equal(await page.getByLabel('SOL weight', {exact:true}).inputValue(), '40');
+  await page.getByRole('button', {name: 'Cancel index editing'}).click();
+  await waitText('#asset-count', '5 assets');
+
+  await page.locator('#edit-index').click();
+  await page.locator('#builder-next').click();
   await page.getByLabel('HYPE weight', {exact:true}).fill('21');
-  await waitText('#weight-total', '101%');
-  await waitText('#order-label', 'Set weights to 100%');
-  assert.equal(await page.locator('#open').isEnabled(), false);
+  await waitText('#builder-total', '101%');
+  assert.equal(await page.locator('#builder-apply').isEnabled(), false);
+  await waitText('#weight-total', '100%');
   await page.getByLabel('BTC weight', {exact:true}).fill('29');
+  await page.locator('#builder-apply').click();
   await waitText('#weight-total', '100%');
 
   // The backtest follows the index, and the risk box states the caps before anything is signed.
@@ -126,6 +135,15 @@ try {
   assert.equal(entry.leverage, 2);
   assert.deepEqual(entry.weights, [2100, 2900, 2000, 1500, 1500]);
   assert.equal(BigInt(entry.margin), margin);
+
+  // Editing the next index must leave the open position's original allocation intact.
+  await page.locator('#build-index').click();
+  await page.getByRole('checkbox', {name: 'BTC · Bitcoin', exact: true}).click();
+  await page.getByRole('checkbox', {name: 'HYPE · Hyperliquid', exact: true}).click();
+  await page.locator('#builder-next').click();
+  await page.locator('#builder-apply').click();
+  await waitText('#asset-count', '2 assets');
+  assert.deepEqual((await getView()).positions[0].weights, entry.weights);
   await page.getByRole('button', {name: 'Close', exact: true}).click();
   await page.locator('.status-badge', {hasText: 'Settled'}).waitFor({timeout: roundMs * 4 + 45000});
   const settled = await getView();
@@ -158,12 +176,40 @@ try {
   await visitorText('#order-label', 'Open long', 60000);
   const demo = (await visitor.locator('#connect').getAttribute('aria-label')).replace('Wallet ', '');
   assert.ok(await connection.getBalance(new PublicKey(demo)) >= config.faucet.sol);
-  await visitor.locator('#themes .chip', {hasText: 'Trending'}).click();
-  await visitor.waitForFunction(() => /Trending: top \d/.test(document.querySelector('#toasts')?.textContent ?? ''), null, {timeout: 45000});
+  await visitor.locator('#build-index').click();
+  await visitor.locator('#picker-themes .chip', {hasText: 'Trending'}).click();
+  await visitor.locator('#use-preset').click({timeout: 45000});
+  await visitor.locator('#builder-apply').click();
   await visitorText('#weight-total', '100%');
   const count = Number((await visitor.locator('#asset-count').textContent()).split(' ')[0]);
   assert.ok(count >= 2 && count <= 5);
   assert.deepEqual(visitorErrors, []);
+
+  // Applying changes to a linked index makes the edited allocation survive a reload.
+  const shared = await browser.newPage();
+  const sharedErrors = watch(shared);
+  const linked = new URL(origin);
+  linked.searchParams.set('i', 'bitcoin~6000,solana~4000');
+  linked.searchParams.set('source', 'test');
+  linked.hash = 'trade';
+  await shared.goto(linked.href);
+  const linkedText = waiter(shared);
+  await linkedText('[data-id="bitcoin"] .index-weight', '60%');
+  await shared.locator('#edit-index').click();
+  await shared.locator('#builder-next').click();
+  await shared.getByLabel('BTC weight', {exact:true}).fill('45');
+  await shared.getByLabel('SOL weight', {exact:true}).fill('55');
+  await shared.locator('#builder-apply').click();
+  const applied = new URL(shared.url());
+  assert.equal(applied.searchParams.has('i'), false);
+  assert.equal(applied.searchParams.get('source'), 'test');
+  assert.equal(applied.hash, '#trade');
+  await shared.reload();
+  await linkedText('[data-id="bitcoin"] .index-weight', '45%');
+  await linkedText('[data-id="solana"] .index-weight', '55%');
+  await shared.setViewportSize({width: 320, height: 700});
+  assert.equal(await shared.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+  assert.deepEqual(sharedErrors, []);
 
   console.log(JSON.stringify({owner, position: position.key, before: String(collateral),
     afterDebit: String(collateral - margin), returned: position.returned, realized: String(realized),

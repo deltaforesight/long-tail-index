@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixedUnits, maxProfit, nextRound, rawPrice, settlePnl } from '../chain.mjs';
-import { basketReturn, indexSeries, payoff, proportionalWeights, seriesStats } from '../index-math.mjs';
+import { basketReturn, equalIndexWeights, indexSeries, isIndexReady, parseWeightPercent, payoff, proportionalWeights, seriesStats } from '../index-math.mjs';
 import { headlineUsdc, price, roughUsdc, signedUsdc, volume } from '../web/format.mjs';
 
 const close = (actual, expected, tolerance = 1e-9) =>
@@ -89,6 +89,22 @@ test('weights split 10,000 basis points in proportion and never drop an asset to
   assert.equal(skewed.reduce((sum, x) => sum + x, 0), 10000);
   assert.ok(skewed.every(x => x >= 1));
   assert.ok(skewed[0] > 9900);
+});
+
+test('index drafts require exactly 100% and 2–5 distinct assets with positive weights', () => {
+  const assets = ['bitcoin', 'ethereum', 'solana'].map(id => ({id, name:id, symbol:id}));
+  const equal = equalIndexWeights(assets);
+  assert.deepEqual(equal.map(leg => leg.weight), [3334, 3333, 3333]);
+  assert.equal(isIndexReady(equal), true);
+  assert.equal(isIndexReady(equalIndexWeights(assets.slice(0, 1))), false);
+  assert.equal(isIndexReady(equalIndexWeights([...assets, assets[0]])), false);
+  assert.equal(isIndexReady(equalIndexWeights(Array.from({length:6}, (_, i) => ({...assets[0], id:String(i)})))), false);
+  const custom = (first, second) => [first, second].map((input, i) => ({...assets[i], weight:parseWeightPercent(input)}));
+  assert.equal(isIndexReady(custom('37,25', '62.75')), true);
+  assert.equal(isIndexReady(custom('37.251', '62.75')), false);
+  assert.equal(isIndexReady(custom('37.25', '62.74')), false);
+  assert.equal(isIndexReady(custom('0', '100')), false);
+  assert.equal(isIndexReady(custom('100.01', '.01')), false);
 });
 
 test('a small amount on screen is never rounded to zero', () => {

@@ -20,3 +20,13 @@ export function seriesStats(points: SeriesPoint[]): {
   dailyVolatility: number
 }
 export function proportionalWeights(amounts: number[]): number[]
+
+type IndexAsset = { id: string; symbol: string; name: string }
+type IndexLeg = IndexAsset & { weight: number }
+
+export const SEEKER_INDEX: IndexLeg[]
+export function totalWeight(legs: { weight: number }[]): number
+export function isIndexReady(legs: { id: string; weight: number }[]): boolean
+export function parseWeightPercent(input: string): number
+export function equalIndexWeights(assets: IndexAsset[]): IndexLeg[]
+export function indexFromTheme(assets: (IndexAsset & { liquid?: boolean })[]): IndexLeg[]

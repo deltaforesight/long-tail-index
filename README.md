@@ -35,6 +35,8 @@ Search by name or symbol, or preview an **Example**, **Seeker**, **BTC + ETH**, 
 | --- | --- | --- | --- |
 | ![Two assets with equal weights and a total allocation of 100 percent](docs/screenshots/android-weights.png) | ![Historical performance and drawdown of the user's index](docs/screenshots/android-backtest.png) | ![The 1,000× ticket with liquidation threshold, profit cap and minimum hold](docs/screenshots/android-order.png) | ![A settled position with entry and exit prices, realized PnL and collateral returned](docs/screenshots/android-settled.png) |
 
+[Watch the Android demo](https://youtu.be/iPh0GQ2MXrk) to see wallet approval, a 1,000× order and settlement in an emulator.
+
 ## Run it
 
 ### The whole stack on your machine

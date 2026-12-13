@@ -106,6 +106,35 @@ npx expo run:android
 
 On a phone, set `EXPO_PUBLIC_API_URL` in `mobile/.env` to an address the phone can reach. `npx expo run:android --variant release` builds the standalone APK.
 
+### Android end-to-end test
+
+Use a fresh checkout and a dedicated, booted Android emulator. Install Maestro, put `adb` and the Solana CLI on your path, and make sure the local server and validator ports (4328 and 8899) are free. The test stack resets the checkout's local validator ledger and uses synthetic prices.
+
+From the repository root:
+
+```sh
+(
+  set -e
+  npm ci
+  npm run build:program
+  npm run build
+  cd mobile
+  npm ci
+  export EXPO_PUBLIC_API_URL=http://10.0.2.2:4328
+  npx expo prebuild --platform android --no-install
+  cd android
+  ./gradlew assembleRelease -PreactNativeArchitectures="$(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
+  cd ../..
+  bash mobile/e2e/stack.sh
+  APK="$PWD/mobile/android/app/build/outputs/apk/release/app-release.apk" \
+    OUT="$PWD/.local/android-e2e" bash mobile/e2e/run.sh
+)
+```
+
+The test installs the Mobile Wallet Adapter test wallet and exercises wallet connection, funding, opening and closing a position, settlement, deep links and staking. Find the Maestro report, screenshots and logs in `.local/android-e2e`. Stop the local server and validator started by `stack.sh` after the run.
+
+PRs that change Android code run TypeScript, ESLint and Prettier checks. For a release, run [Android release](https://github.com/deltaforesight/long-tail-index/actions/workflows/android-release.yml) manually. It repeats the emulator trade and builds and tests the phone APK when `api_url` or `MOBILE_API_URL` supplies a public server URL. With the release key configured, it also signs the APK and checks that the wallet recognizes the signature. Enable `live_trade` only when you need a Devnet trade, which uses the server's faucet funds.
+
 ## How Coingecko API is used
 
 Every price, chart and list in the app comes from CoinGecko. The API key stays on the server.
@@ -147,8 +176,6 @@ The settled short shown earlier and the long below are one index traded from bot
 - **What a phone adds.** A notification when the price round of an order or a close arrives, haptics on fills and settlements, dragging across the backtest to read any hour, sharing an index as a QR code and scanning one with the camera, and `longtail://` links that open the app on an index.
 - **No key in the APK.** The app holds one setting, the server's address. The CoinGecko key and the RPC endpoint stay on the server.
 - **dApp Store.** The release APK is signed with a key used for nothing else, and the listing (name, descriptions, icon, banner, previews) is in `mobile/store/`.
-
-CI builds the release APK and runs it on an emulator with the Mobile Wallet Adapter test wallet, a local validator, the program and the keeper: connect, get test funds, open a long, see it fill at the next round, close it, see it settle, load an index from a link and stake the reward tokens (`mobile/e2e`, `.github/workflows/android.yml`). Given the public server's address, the same workflow builds the APK for phones, signs it and runs it against that server on Devnet, where the wallet verifies the app's signature against the server's `/.well-known/assetlinks.json`. That run stops before the faucet; the trade on Devnet is a manual run, because each one funds a new wallet from the server's test funds.
 
 ## Numbers and risk
 

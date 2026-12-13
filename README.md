@@ -21,23 +21,19 @@ A visitor without a wallet extension can use the demo wallet: a burner key kept 
 
 Search by name or symbol, or preview an **Example**, **Seeker**, **BTC + ETH**, or CoinGecko preset from **Choose assets**. To revise the active allocation, select **Edit** in **Your index**. Closing a draft keeps the active allocation. Share it with **Copy link** on Web or the share button on Android.
 
-| Choose assets | Set weights |
-| --- | --- |
-| ![Two selected assets and the Next: Set weights button](docs/screenshots/picker.png) | ![Equal weights totaling 100 percent and the Use this index button](docs/screenshots/weights.png) |
-
 ## The Android app
 
 `mobile/` is a native Android app for the Solana Seeker and for any Android phone with a Mobile Wallet Adapter wallet. It does what the web app does (build an index, backtest it, open and close positions, follow the pool, stake rewards) and signs with the wallet on the phone.
 
 [Download the signed APK](https://github.com/deltaforesight/long-tail-index/releases/latest/download/long-tail-index.apk) for Android 7.0 or later. It includes arm64 for phones and x86_64 for emulators.
 
-1. Set up a Mobile Wallet Adapter wallet that supports Solana Devnet. The emulator tests use [Solana Mobile’s Fake Wallet](https://github.com/solana-mobile/mobile-wallet-adapter), a separate test app.
+1. Set up a Mobile Wallet Adapter wallet that supports Solana Devnet. For a judging setup on an emulator or Android phone, install [Solana Mobile’s Fake Wallet](https://github.com/solana-mobile/mobile-wallet-adapter/releases), a separate test app.
 2. Open Long Tail Index, choose **Wallet → Connect wallet**, and approve the connection in the wallet. Use **Get test funds** for Devnet SOL and test USDC.
 3. On **Trade**, use **Build new index** to set your allocation and **Long** or **Short** to open a position. Use **Positions** to close it.
 
-| Your index | Set weights | Wallet verification |
-| --- | --- | --- |
-| ![The current index and Build new index button on Android](docs/screenshots/android-index.png) | ![The 100 percent allocation before applying it on Android](docs/screenshots/android-weights.png) | ![The wallet verifying the Android app before connecting](docs/screenshots/android-wallet.png) |
+| Set weights | Backtest | 1,000× order | Settlement |
+| --- | --- | --- | --- |
+| ![Two assets with equal weights and a total allocation of 100 percent](docs/screenshots/android-weights.png) | ![Historical performance and drawdown of the user's index](docs/screenshots/android-backtest.png) | ![The 1,000× ticket with liquidation threshold, profit cap and minimum hold](docs/screenshots/android-order.png) | ![A settled position with entry and exit prices, realized PnL and collateral returned](docs/screenshots/android-settled.png) |
 
 ## Run it
 
@@ -127,7 +123,7 @@ From the repository root:
 )
 ```
 
-The test installs the Mobile Wallet Adapter test wallet and covers building and cancelling a draft, restoring an applied allocation after restart, connecting the wallet, funding, opening and closing a position, settlement, deep links and staking. Find the Maestro report, screenshots and logs in `.local/android-e2e`. Stop the local server and validator started by `stack.sh` after the run.
+The test installs the Mobile Wallet Adapter test wallet and covers building and cancelling a draft, restoring an applied allocation after restart, connecting the wallet, funding, opening and closing a position, settlement, deep links and staking. Set `FLOW=high-leverage` for the same command to test signing a 1,000× order and liquidating it on the local fixture. Find the Maestro report, screenshots and logs in `.local/android-e2e`. Stop the local server and validator started by `stack.sh` after the run.
 
 PRs that change Android code run TypeScript, ESLint and Prettier checks. For a release, run [Android release](https://github.com/deltaforesight/long-tail-index/actions/workflows/android-release.yml) manually. It repeats the emulator trade and builds and tests the phone APK when `api_url` or `MOBILE_API_URL` supplies a public server URL. With the release key configured, it also signs the APK and checks that the wallet recognizes the signature. Enable `live_trade` only when you need a Devnet trade, which uses the server's faucet funds.
 

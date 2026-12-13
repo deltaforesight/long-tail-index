@@ -1,47 +1,55 @@
 # Long Tail Index
 
-Build your own index from any two to five assets CoinGecko prices — crypto, tokenized stocks, tokenized ETFs — and trade the whole basket long or short in one position on Solana Devnet.
+Build your own index from two to five CoinGecko assets — crypto, tokenized stocks, tokenized ETFs — and trade the whole basket long or short in one position on Solana Devnet.
 
 **Live demo: <https://d357o3dngyshg1.cloudfront.net>** — open it, choose Demo wallet, and trade with test USDC. Nothing to install.
 
-**Android app: [install the APK](https://github.com/deltaforesight/long-tail-index/releases/latest/download/long-tail-index.apk)** — for a Solana Seeker or any Android phone with a Mobile Wallet Adapter wallet. Demo video and screens are under [The Android app](#the-android-app).
+**Android app:** [Install the published APK](https://github.com/deltaforesight/long-tail-index/releases/latest/download/long-tail-index.apk) on a Solana Seeker or an Android phone with a Mobile Wallet Adapter wallet.
+
+The public demo and published APK still use the earlier builder. To try the guided builder shown below, [run Web locally](#the-whole-stack-on-your-machine) or [download the signed Android test build](#the-android-app).
 
 It is for a trader with a view on a theme rather than a single coin: tokenized chip stocks against Bitcoin, today's top gainers reverting, an AI basket. Most of those assets have no perpetual market. Here an asset needs only a CoinGecko price and $100K of daily volume, because one pool takes the other side of every index and settlement uses CoinGecko's price.
 
-![Index builder, backtest and order ticket](docs/screenshots/trade.png)
+![Web dashboard with Build new index, the active allocation, and the order ticket](docs/screenshots/trade.png)
+
+Web preview using a local test market.
 
 Program [`G7vU3Bzq…LHtUs`](https://explorer.solana.com/address/G7vU3BzqF5PeTmtyNuS6RFb7yn6X2jZpzaaK7cvLHtUs?cluster=devnet) and pool [`7B81GkBh…M29Y`](https://explorer.solana.com/address/7B81GkBhsvuPa1WsnaL6JiTUBForSc49emg3ejBDM29Y?cluster=devnet) are live on Solana Devnet. Everything uses test assets.
 
 ## What a trader does
 
-1. **Build.** Search CoinGecko, or start from a category (tokenized stocks, tokenized ETFs, tokenized gold, Solana memes, AI, DePIN, Layer 1) or a CoinGecko ranking (trending, top gainers, top losers). Set weights by hand, equally, or by market cap. A link reproduces the index for someone else.
+1. **Build.** Select **Build new index**, choose two to five assets, then select **Next: Set weights**. New selections start with **Equal** weights. Choose **Custom** to enter percentages or **By market cap** when caps are available. Select **Use this index** when the total is 100%.
 2. **Check.** The backtest shows how this exact basket moved over 24 hours to 90 days: return, deepest drawdown, daily volatility, each asset's line, and what the order on the ticket would have made or lost.
 3. **Open.** The ticket states the maximum loss, the profit cap, the price round the entry will use and whether a profit would be paid at once or queued. One signature locks the collateral in an escrow account that belongs to the position.
 4. **Close.** Any later round. The position shows each asset's entry and exit price, its contribution, the index move and the settled amount.
 
 A visitor without a wallet extension can use the demo wallet: a burner key kept in the browser and funded with test USDC and SOL by the server's faucet.
 
-| Picking from a CoinGecko ranking | Settled position, pool and rewards |
+Search by name or symbol, or preview an **Example**, **Seeker**, or CoinGecko preset from **Choose assets**. To revise the active allocation, select **Edit** in **Your index**. Closing a draft keeps the active allocation. Share it with **Copy link** on Web or the share button on Android.
+
+| Choose assets | Set weights |
 | --- | --- |
-| ![Asset picker showing top gainers](docs/screenshots/picker.png) | ![A settled position with its price breakdown](docs/screenshots/settled.png) |
+| ![Two selected assets and the Next: Set weights button](docs/screenshots/picker.png) | ![Equal weights totaling 100 percent and the Use this index button](docs/screenshots/weights.png) |
+
+[See an earlier example of a settled Web position](docs/screenshots/settled.png).
 
 ## The Android app
 
 `mobile/` is a native Android app for the Solana Seeker and for any Android phone with a Mobile Wallet Adapter wallet. It does what the web app does (build an index, backtest it, open and close positions, follow the pool, stake rewards) and signs with the wallet on the phone.
 
-**[Install the APK](https://github.com/deltaforesight/long-tail-index/releases/latest/download/long-tail-index.apk)** (Android 7.0 or later, arm64; x86_64 for emulators).
+[Download the signed Android test build](https://github.com/deltaforesight/long-tail-index/actions/runs/49072238766/artifacts/16659932221) to try the guided builder. Extract `long-tail-index.apk` from the archive. It supports Android 7.0 or later, with arm64 for phones and x86_64 for emulators.
 
-1. Set up a Mobile Wallet Adapter wallet that supports Solana Devnet on the device. The demo uses [Solana Mobile’s official Fake Wallet](https://github.com/solana-mobile/mobile-wallet-adapter) as a separate test app on the emulator.
-2. Open Long Tail Index and choose **Wallet → Connect wallet**. Approve the connection in the wallet.
-3. Choose **Get test funds** for Devnet SOL and test USDC, then use **Trade** to open a position and **Positions** to close it.
+1. Set up a Mobile Wallet Adapter wallet that supports Solana Devnet. The emulator tests use [Solana Mobile’s Fake Wallet](https://github.com/solana-mobile/mobile-wallet-adapter), a separate test app.
+2. Open Long Tail Index, choose **Wallet → Connect wallet**, and approve the connection in the wallet. Use **Get test funds** for Devnet SOL and test USDC.
+3. On **Trade**, use **Build new index** to set your allocation and **Long** or **Short** to open a position. Use **Positions** to close it.
 
-**[Watch the demo](https://youtu.be/t74rQffvaGc)** (2 min 16 s): the app builds an index, connects through Mobile Wallet Adapter, and opens and settles a position on Devnet.
+| Your index | Set weights | Wallet verification |
+| --- | --- | --- |
+| ![The current index and Build new index button on Android](docs/screenshots/android-index.png) | ![The 100 percent allocation before applying it on Android](docs/screenshots/android-weights.png) | ![The wallet verifying the Android app before connecting](docs/screenshots/android-wallet.png) |
 
-| Build an index | Connect | Order | Settled |
-| --- | --- | --- | --- |
-| ![The index builder on Android](docs/screenshots/android-index.png) | ![The wallet verifying the app before it connects](docs/screenshots/android-wallet.png) | ![The order ticket on Android](docs/screenshots/android-order.png) | ![A settled position on Android](docs/screenshots/android-settled.png) |
+The screenshots come from the [signed APK test against the public server](https://github.com/deltaforesight/long-tail-index/actions/runs/49072238766/job/150960789299). A separate [emulator run against a local validator](https://github.com/deltaforesight/long-tail-index/actions/runs/49072238766/job/150951673628) signed, opened, and settled a test position.
 
-These screens show an Android emulator run on Devnet with live prices. The Fake Wallet verifies the app, and the long position settles ([position](https://explorer.solana.com/address/AoL3z8hQut5DFXnsf2CyJvw52Nipu7Novx5Wj5cAjcfq?cluster=devnet)).
+[Watch the earlier Devnet demo](https://youtu.be/t74rQffvaGc) (2 min 16 s) to see the [order ticket](docs/screenshots/android-order.png) and [final settlement](docs/screenshots/android-settled.png). Its [position account](https://explorer.solana.com/address/AoL3z8hQut5DFXnsf2CyJvw52Nipu7Novx5Wj5cAjcfq?cluster=devnet) records that trade.
 
 ## Run it
 
@@ -131,7 +139,7 @@ From the repository root:
 )
 ```
 
-The test installs the Mobile Wallet Adapter test wallet and exercises wallet connection, funding, opening and closing a position, settlement, deep links and staking. Find the Maestro report, screenshots and logs in `.local/android-e2e`. Stop the local server and validator started by `stack.sh` after the run.
+The test installs the Mobile Wallet Adapter test wallet and covers building and cancelling a draft, restoring an applied allocation after restart, connecting the wallet, funding, opening and closing a position, settlement, deep links and staking. Find the Maestro report, screenshots and logs in `.local/android-e2e`. Stop the local server and validator started by `stack.sh` after the run.
 
 PRs that change Android code run TypeScript, ESLint and Prettier checks. For a release, run [Android release](https://github.com/deltaforesight/long-tail-index/actions/workflows/android-release.yml) manually. It repeats the emulator trade and builds and tests the phone APK when `api_url` or `MOBILE_API_URL` supplies a public server URL. With the release key configured, it also signs the APK and checks that the wallet recognizes the signature. Enable `live_trade` only when you need a Devnet trade, which uses the server's faucet funds.
 

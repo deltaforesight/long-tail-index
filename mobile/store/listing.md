@@ -1,21 +1,21 @@
 # Solana dApp Store listing
 
-The text and images for the Publisher Portal. The APK is the one attached to the GitHub release, signed with a key used for nothing else.
+Copy and previews for the guided builder. Use the corresponding release-signed APK when uploading this version in the Publisher Portal.
 
 | Field             | Value                                                 |
 | ----------------- | ----------------------------------------------------- |
 | App name          | Long Tail Index                                       |
 | Package name      | `com.deltaforesight.longtailindex`                    |
-| Short description | Trade your own index of any CoinGecko asset           |
+| Short description | Build and trade a custom index on Solana Devnet           |
 | Icon              | `icon-512.png`                                        |
 | Banner            | `banner-1200x600.png`                                 |
 | Previews          | `screenshot-1.png` to `screenshot-4.png`, 1080 × 1920 |
 
 ## Long description
 
-Build an index from any two to five assets CoinGecko prices: crypto, tokenized stocks, tokenized ETFs. Trade the whole basket long or short in one position.
+Build an index from two to five CoinGecko assets: crypto, tokenized stocks, tokenized ETFs. Trade the whole basket long or short in one position.
 
-- Start from a theme (tokenized stocks, Solana memes, AI, the Seeker index around SKR) or from CoinGecko's trending and top-gainer lists, then set the weights.
+- Search for assets or preview a preset, including tokenized stocks, Solana memes, AI, or Seeker. Start with equal weights, adjust them if you want, and apply an allocation that adds up to 100%.
 - Backtest the exact basket over 24 hours to 90 days before you sign.
 - One signature opens the position. The ticket states the most you can lose and the profit cap.
 - Close at any later price round and see each asset's entry price, exit price and contribution.
@@ -25,4 +25,4 @@ Positions settle on Solana Devnet with test USDC. The wallet on your phone signs
 
 ## What's new
 
-First release.
+Choose assets and set weights in two steps. Edit an existing index from Your index and apply changes when you’re ready.

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { PublicKey } from '@solana/web3.js';
+import { AccountLayout, MintLayout } from '@solana/spl-token';
 import { ata, claimKey, LIQUIDITY_MIN, MARGIN_MAX, MARGIN_MIN, MAX_EXPOSURE, NO_CLAIM, poolKey, PRESET, PROFIT_SHARE,
   QUOTE_WINDOW, readClaim, readPool, readStake, rewardKey, stakeKey, SUPPLY_UNIT, REWARD_SCALE } from './chain.mjs';
 import { chainConfig, readKeypair } from './runtime.mjs';
@@ -10,6 +11,7 @@ import { coingecko, cacheAsync } from './market.mjs';
 import { fetchPositions, makeKeeper } from './keeper.mjs';
 import { makeFaucet } from './faucet.mjs';
 import { callerAddress, rateLimit } from './limits.mjs';
+import { seekerLookup } from './seeker.mjs';
 
 const session = await chainConfig();
 const { connection, program, authority, local } = session;
@@ -50,6 +52,8 @@ const search = cacheAsync(query => market.search(query), 300_000);
 const assets = cacheAsync(key => market.assets(key.split(',')), 600_000, 100, disk('assets'));
 const theme = cacheAsync(id => market.theme(id), 600_000, 20, disk('theme'));
 const history = cacheAsync(id => market.history(id), 900_000, 200, disk('history'));
+// Seeker Genesis Token and .skr name of a wallet, from Solana mainnet. They change rarely.
+const seeker = cacheAsync(seekerLookup(process.env.SEEKER_RPC_URL || 'https://api.mainnet-beta.solana.com'), 600_000, 500);
 const keeper = payer ? makeKeeper({ connection, program, pool, payer, market }) : null;
 const poll = keeper && setInterval(keeper.tick, 10_000);
 void keeper?.tick();
@@ -70,7 +74,12 @@ const staticRoutes = {
   '/': ['web/index.html', 'text/html; charset=utf-8'],
   '/style.css': ['web/style.css', 'text/css; charset=utf-8'],
   '/app.js': ['dist/app.js', 'text/javascript; charset=utf-8'],
-  '/favicon.svg': ['web/favicon.svg', 'image/svg+xml']
+  '/favicon.svg': ['web/favicon.svg', 'image/svg+xml'],
+  // What a wallet shows beside the app's name when the Android app asks it to connect.
+  '/icon.png': ['web/icon.png', 'image/png'],
+  // How that wallet checks that the app asking is the one signed with the release key. Mobile Wallet
+  // Adapter's verifier accepts this type only as written, without a charset.
+  '/.well-known/assetlinks.json': ['web/assetlinks.json', 'application/json']
 };
 const contentPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; "
   + "img-src 'self' data: https://coin-images.coingecko.com https://assets.coingecko.com; frame-ancestors 'none'; base-uri 'none'";
@@ -85,47 +94,43 @@ async function file(path) {
   return data;
 }
 const rpcMethods = new Set(['getLatestBlockhash', 'getSignatureStatuses', 'sendTransaction', 'getBlockHeight']);
-async function tokenBalance(owner, token) {
-  const account = ata(owner, token);
-  if (!await connection.getAccountInfo(account)) return 0n;
-  return BigInt((await connection.getTokenAccountBalance(account)).value.amount);
-}
+// Reads are batched into one getMultipleAccounts call each: the public Devnet endpoint limits calls per
+// address, and every open page asks for a view every few seconds.
+const tokenAmount = info => info ? AccountLayout.decode(info.data).amount : 0n;
 
 // Pool-wide state is the same for every visitor, so one read serves them all for a few seconds.
 const poolView = cacheAsync(async () => {
-  const [poolAccount, cash, supply] = await Promise.all([
-    connection.getAccountInfo(pool), tokenBalance(pool), connection.getTokenSupply(mint)]);
+  const [poolAccount, vault, reward] = await connection.getMultipleAccountsInfo([pool, ata(pool), mint]);
   const state = readPool(poolAccount.data);
   const waiting = Number(state.tail - state.head);
   const keys = Array.from({ length: Math.min(waiting, 100) }, (_, i) => claimKey(program, pool, state.head + BigInt(i)));
   const queue = keys.length ? (await connection.getMultipleAccountsInfo(keys)).flatMap(info => info ? [readClaim(info.data)] : []) : [];
-  return { state, cash, queue, waiting, rewardSupply: BigInt(supply.value.amount) };
+  return { state, cash: tokenAmount(vault), queue, waiting, rewardSupply: MintLayout.decode(reward.data).supply };
 }, 3000, 1);
 
 async function getView(wallet) {
-  const [shared, orders, units, rewardUnits, stakeAccount, lamports] = await Promise.all([
+  const [shared, orders, [usdcAccount, rewardAccount, stakeAccount, walletAccount]] = await Promise.all([
     poolView('pool'),
     wallet ? fetchPositions(connection, program, pool, wallet) : [],
-    wallet ? tokenBalance(wallet) : 0n,
-    wallet ? tokenBalance(wallet, mint) : 0n,
-    wallet ? connection.getAccountInfo(stakeKey(program, pool, wallet)) : null,
-    wallet ? connection.getBalance(wallet) : 0
+    wallet ? connection.getMultipleAccountsInfo([ata(wallet), ata(wallet, mint), stakeKey(program, pool, wallet), wallet]) : []
   ]);
+  const units = tokenAmount(usdcAccount), rewardUnits = tokenAmount(rewardAccount), lamports = walletAccount?.lamports ?? 0;
   const { state, cash, queue, waiting, rewardSupply } = shared;
-  const positions = await Promise.all(orders.map(async order => {
+  const claimed = orders.filter(order => order.claim !== NO_CLAIM);
+  const claimAccounts = claimed.length
+    ? await connection.getMultipleAccountsInfo(claimed.map(order => claimKey(program, pool, order.claim))) : [];
+  const positions = orders.map(order => {
     let claim = null;
-    if (order.claim !== NO_CLAIM) {
-      const account = await connection.getAccountInfo(claimKey(program, pool, order.claim));
-      if (account) {
-        claim = readClaim(account.data);
-        // USDC owed to earlier winners that must be paid before this claim is reached.
-        const covered = order.claim < state.head + BigInt(queue.length);
-        claim.ahead = claim.remaining === 0n || !covered ? null
-          : queue.filter(entry => entry.sequence < order.claim).reduce((sum, entry) => sum + entry.remaining, 0n);
-      }
+    const account = claimAccounts[claimed.indexOf(order)];
+    if (account) {
+      claim = readClaim(account.data);
+      // USDC owed to earlier winners that must be paid before this claim is reached.
+      const covered = order.claim < state.head + BigInt(queue.length);
+      claim.ahead = claim.remaining === 0n || !covered ? null
+        : queue.filter(entry => entry.sequence < order.claim).reduce((sum, entry) => sum + entry.remaining, 0n);
     }
     return {...order, claim};
-  }));
+  });
   positions.sort((l, r) => (l.status >= 3) - (r.status >= 3)
     || Math.max(r.openRound, r.closeRound) - Math.max(l.openRound, l.closeRound));
   const stake = stakeAccount && readStake(stakeAccount.data);
@@ -158,9 +163,9 @@ const idList = text => [...new Set((text ?? '').split(',').filter(Boolean))].sor
 const proxies = Number(process.env.TRUST_PROXY) || 0;
 // A page asks for a view every few seconds and for market data a few times a minute. These limits
 // stop one caller from flooding the RPC proxy or spending the CoinGecko allowance the price rounds need.
-const allowed = { chain: rateLimit(120, 4), market: rateLimit(60, 1) };
+const allowed = { chain: rateLimit(120, 4), market: rateLimit(60, 1), seeker: rateLimit(10, 0.1) };
 const limitOf = { '/rpc': 'chain', '/api/view': 'chain', '/api/faucet': 'chain', '/api/search': 'market', '/api/prices': 'market',
-  '/api/assets': 'market', '/api/theme': 'market', '/api/history': 'market' };
+  '/api/assets': 'market', '/api/theme': 'market', '/api/history': 'market', '/api/seeker': 'seeker' };
 
 const server = createServer(async (req, res) => {
   try {
@@ -192,6 +197,11 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/api/assets') return json(req, res, await assets(idList(url.searchParams.get('ids'))));
     if (url.pathname === '/api/theme') return json(req, res, await theme(url.searchParams.get('id') ?? ''));
     if (url.pathname === '/api/history') return json(req, res, await history(url.searchParams.get('id') ?? ''));
+    if (url.pathname === '/api/seeker') {
+      let wallet;
+      try { wallet = new PublicKey(url.searchParams.get('wallet') ?? '').toBase58(); } catch { return json(req, res, {error:'Invalid Solana address.'}, 400); }
+      return json(req, res, await seeker(wallet));
+    }
     if (url.pathname === '/api/view') {
       let wallet = null;
       if (url.searchParams.has('wallet')) {

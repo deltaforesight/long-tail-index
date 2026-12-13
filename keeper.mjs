@@ -1,6 +1,7 @@
 import { activateIx, advanceIx, ata, distributeIx, ensureAta, payIx, publishIx, quoteDeadline,
   quoteKeys, rawPrice, readClaim, readPool, readPosition, readQuote, refundIx, rewardKey, settleIx,
   claimKey, SIZE, CASH_BUFFER } from './chain.mjs';
+import { AccountLayout } from '@solana/spl-token';
 import { sendFrom } from './runtime.mjs';
 
 export async function fetchPositions(connection, program, pool, owner) {
@@ -88,8 +89,9 @@ export function makeKeeper({ connection, program, pool, payer, market, log = con
       }
     }
     for (let i = 0; i < 8 && working; i++) {
-      settings = readPool((await connection.getAccountInfo(pool)).data);
-      const cash = BigInt((await connection.getTokenAccountBalance(ata(pool))).value.amount);
+      const [poolAccount, vault] = await connection.getMultipleAccountsInfo([pool, ata(pool)]);
+      settings = readPool(poolAccount.data);
+      const cash = AccountLayout.decode(vault.data).amount;
       if (settings.owed === 0n) {
         if (settings.rewardBudget > 0n && settings.totalStake > 0n && cash > settings.commitment + CASH_BUFFER) {
           await send(distributeIx(program, pool));

@@ -1,0 +1,76 @@
+{
+  "expo": {
+    "name": "Long Tail Index",
+    "slug": "long-tail-index",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "longtail",
+    "userInterfaceStyle": "dark",
+    "android": {
+      "package": "com.deltaforesight.longtailindex",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "backgroundColor": "#b79cff",
+        "monochromeImage": "./assets/images/monochrome-icon.png"
+      },
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/images/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-dev-client",
+        {
+          "showMenuAtLaunch": false,
+          "skipOnboarding": true
+        }
+      ],
+      "expo-font",
+      "expo-image",
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0d0d13",
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain"
+        }
+      ],
+      "expo-status-bar",
+      "expo-web-browser",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan a QR code to load an index someone shared with you.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#b79cff",
+          "defaultChannel": "rounds",
+          "icon": "./assets/images/notification-icon.png"
+        }
+      ],
+      "expo-build-properties"
+    ],
+    "experiments": {
+      "reactCompiler": true,
+      "typedRoutes": false
+    },
+    "backgroundColor": "#0d0d13",
+    "platforms": ["android", "web"]
+  }
+}

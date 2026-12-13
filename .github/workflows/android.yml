@@ -1,0 +1,256 @@
+name: Android app
+# Builds the Seeker / Android app and proves it end to end on an emulator: the release APK, the Mobile
+# Wallet Adapter test wallet, a local validator with the program, and the server with its keeper.
+# With a public server address it then builds the APK for phones, signs it and runs it against that server.
+# It runs for changes to the app and to the code the app bundles. The server and the program have their
+# own checks in check.yml; start this one by hand after a change there that the phone would notice.
+on:
+  push:
+    paths:
+      - 'mobile/**'
+      - 'chain.mjs'
+      - 'index-math.mjs'
+      - 'web/format.mjs'
+      - '.github/workflows/android.yml'
+      - '.github/actions/emulator-run/**'
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: HTTPS address of the server the release APK talks to (default is the MOBILE_API_URL variable)
+        required: false
+      live_trade:
+        description: Also trade on Devnet through that server (funds a new wallet from its faucet)
+        type: boolean
+        default: false
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  EXPO_NO_TELEMETRY: 1
+  GRADLE_OPTS: -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g" -Dorg.gradle.daemon=false
+jobs:
+  apk:
+    name: Check and build the app
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+        working-directory: mobile
+      - name: Types, lint and formatting
+        working-directory: mobile
+        run: |
+          npx tsc --noEmit
+          npx expo lint
+          npx prettier --check .
+      # The native build takes about twenty minutes, so a run that changes only the test or the server reuses the APK.
+      - name: Look for an APK built from the same app sources
+        id: apk
+        uses: actions/cache@v4
+        with:
+          path: mobile/long-tail-index-emulator.apk
+          key: emulator-apk-${{ hashFiles('mobile/app/**', 'mobile/components/**', 'mobile/lib/**', 'mobile/shared/**', 'mobile/assets/**', 'mobile/*.js', 'mobile/*.json', 'chain.mjs', 'index-math.mjs', 'web/format.mjs') }}
+      - name: Free disk space
+        if: steps.apk.outputs.cache-hit != 'true'
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+      - uses: actions/setup-java@v4
+        if: steps.apk.outputs.cache-hit != 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.apk.outputs.cache-hit != 'true'
+        with:
+          cache-read-only: false
+      - name: Build the APK for the emulator
+        if: steps.apk.outputs.cache-hit != 'true'
+        working-directory: mobile
+        env:
+          EXPO_PUBLIC_API_URL: http://10.0.2.2:4328
+        run: |
+          npx expo prebuild --platform android --no-install
+          (cd android && ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --stacktrace)
+          cp android/app/build/outputs/apk/release/app-release.apk long-tail-index-emulator.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator-apk
+          path: mobile/long-tail-index-emulator.apk
+          if-no-files-found: error
+
+  emulator:
+    name: Trade on an emulator through Mobile Wallet Adapter
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator-apk
+          path: ${{ runner.temp }}
+      - name: Install Anza Solana tooling
+        run: |
+          curl --fail --silent --show-error --location --retry 2 https://github.com/anza-xyz/agave/releases/download/v2.3.13/solana-release-x86_64-unknown-linux-gnu.tar.bz2 -o "$RUNNER_TEMP/agave.tar.bz2"
+          tar -xjf "$RUNNER_TEMP/agave.tar.bz2" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/solana-release/bin" >> "$GITHUB_PATH"
+      - run: npm run build:program
+      - run: npm run build
+      - name: Start the validator, the pool and the server
+        run: bash mobile/e2e/stack.sh "$RUNNER_TEMP/stack-logs"
+      - uses: ./.github/actions/emulator-run
+        with:
+          apk: ${{ runner.temp }}/long-tail-index-emulator.apk
+          output: ${{ runner.temp }}/e2e-output
+      - name: Keep the server logs with the run
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e-output"
+          cp -r "$RUNNER_TEMP/stack-logs" "$RUNNER_TEMP/e2e-output/" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-run
+          path: ${{ runner.temp }}/e2e-output
+          if-no-files-found: warn
+
+  # The APK people install: the same code, pointed at the public server. Gradle signs it with the
+  # template's debug key, which is public; the next job replaces that signature.
+  phone:
+    name: Build the APK for phones
+    needs: emulator
+    if: ${{ (inputs.api_url || vars.MOBILE_API_URL) != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      EXPO_PUBLIC_API_URL: ${{ inputs.api_url || vars.MOBILE_API_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      # The same sources as the emulator APK's key, and the address the bundle carries.
+      - name: Look for an APK built from the same app sources for the same server
+        id: apk
+        uses: actions/cache@v4
+        with:
+          path: mobile/long-tail-index-debug-key.apk
+          key: phone-apk-${{ hashFiles('mobile/app/**', 'mobile/components/**', 'mobile/lib/**', 'mobile/shared/**', 'mobile/assets/**', 'mobile/*.js', 'mobile/*.json', 'chain.mjs', 'index-math.mjs', 'web/format.mjs') }}-${{ env.EXPO_PUBLIC_API_URL }}
+      - name: Free disk space
+        if: steps.apk.outputs.cache-hit != 'true'
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+      - uses: actions/setup-node@v4
+        if: steps.apk.outputs.cache-hit != 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        if: steps.apk.outputs.cache-hit != 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.apk.outputs.cache-hit != 'true'
+        with:
+          cache-read-only: false
+      - run: npm ci
+        if: steps.apk.outputs.cache-hit != 'true'
+        working-directory: mobile
+      - name: Build the APK for phones and emulators
+        if: steps.apk.outputs.cache-hit != 'true'
+        working-directory: mobile
+        run: |
+          case "$EXPO_PUBLIC_API_URL" in https://*) ;; *) echo 'The release APK needs an https:// server address.' >&2; exit 1 ;; esac
+          npx expo prebuild --platform android --no-install
+          (cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --stacktrace)
+          cp android/app/build/outputs/apk/release/app-release.apk long-tail-index-debug-key.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone-apk-debug-key
+          path: mobile/long-tail-index-debug-key.apk
+          if-no-files-found: error
+
+  # The APK to hand out carries the release key's signature. Without the key the run goes on with the
+  # debug-key build and a warning.
+  release:
+    name: Sign the APK with the release key
+    needs: phone
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: phone-apk-debug-key
+          path: ${{ runner.temp }}
+      - name: Sign it
+        id: sign
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          built="$RUNNER_TEMP/long-tail-index-debug-key.apk"
+          "$tools/aapt2" dump badging "$built" | grep -E "^package|sdkVersion|native-code|uses-permission"
+          "$tools/apksigner" verify --print-certs "$built"
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo '::warning title=No APK to hand out::The signing key is not configured (ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD).'
+            exit 0
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/release.p12" --ks-type PKCS12 --ks-key-alias longtail \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --out "$RUNNER_TEMP/long-tail-index.apk" "$built"
+          rm "$RUNNER_TEMP/release.p12"
+          "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/long-tail-index.apk"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.sign.outputs.signed == 'true'
+        with:
+          name: long-tail-index-apk
+          path: ${{ runner.temp }}/long-tail-index.apk
+          if-no-files-found: error
+
+  # The APK people install against the server they reach: Devnet and live prices. A wallet checks the
+  # app's signature against the server's /.well-known/assetlinks.json, so only the release-key APK shows
+  # as verified. The run stops before the faucet unless a manual run asks for the trade, because each
+  # trade funds a new wallet from the server's test funds.
+  live:
+    name: Run the phone APK against the public server
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ARTIFACT: ${{ needs.release.outputs.signed == 'true' && 'long-tail-index-apk' || 'phone-apk-debug-key' }}
+      APK_FILE: ${{ needs.release.outputs.signed == 'true' && 'long-tail-index.apk' || 'long-tail-index-debug-key.apk' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: ${{ runner.temp }}
+      - uses: ./.github/actions/emulator-run
+        with:
+          apk: ${{ runner.temp }}/${{ env.APK_FILE }}
+          market: live
+          trade: ${{ inputs.live_trade && 'true' || 'false' }}
+          verified: ${{ needs.release.outputs.signed == 'true' }}
+          output: ${{ runner.temp }}/e2e-output
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-run
+          path: ${{ runner.temp }}/e2e-output
+          if-no-files-found: warn

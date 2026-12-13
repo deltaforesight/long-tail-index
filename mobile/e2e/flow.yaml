@@ -1,0 +1,161 @@
+# A whole trade on an emulator, signed by the Mobile Wallet Adapter test wallet (Fake Wallet):
+# connect, get test funds, open a long position, see it fill at the next price round, close it,
+# see it settle, load an index from a longtail:// link, and stake the reward tokens the loss minted.
+# With TRADE other than true it stops short of the faucet: it builds an index, connects the wallet
+# and loads the link, which costs the server it talks to nothing.
+appId: com.deltaforesight.longtailindex
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: 'Your index'
+    timeout: 120000
+- extendedWaitUntil:
+    visible: '24h volume.*'
+    timeout: 60000
+- takeScreenshot: 01-trade
+
+# The Seeker starting point, then back to the demo index.
+- tapOn:
+    id: 'theme-seeker'
+- extendedWaitUntil:
+    visible: 'SKR 40%'
+    timeout: 30000
+- takeScreenshot: 01b-seeker-index
+- tapOn:
+    id: 'theme-demo'
+- extendedWaitUntil:
+    visible: 'BTC 30%'
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: 'replay'
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: 02-backtest
+
+# Connect through Mobile Wallet Adapter.
+- tapOn:
+    id: 'tab-wallet'
+- tapOn:
+    id: 'connect'
+- extendedWaitUntil:
+    visible: 'Authorize'
+    timeout: 60000
+# The wallet checks the app's signature against the server's asset links: only the release-key APK passes.
+- runFlow:
+    when:
+      true: ${VERIFIED == 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: 'Verification successful'
+          timeout: 30000
+# It fetches the app's icon from the server; give that a moment before the picture.
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: 03-wallet-authorize
+- tapOn: 'Authorize'
+- extendedWaitUntil:
+    visible:
+      id: 'wallet-address'
+    timeout: 60000
+- takeScreenshot: 03b-wallet-connected
+
+# Everything that spends test funds. Each run funds a new wallet from the server's faucet.
+- runFlow:
+    when:
+      true: ${TRADE == 'true'}
+    commands:
+      - tapOn:
+          id: 'fund'
+      - extendedWaitUntil:
+          visible: 'Test funds received.*'
+          timeout: 60000
+      - takeScreenshot: 04-wallet
+
+      # Open a long position on the demo index.
+      - tapOn:
+          id: 'tab-trade'
+      - tapOn:
+          id: 'go-long'
+      - extendedWaitUntil:
+          visible: 'Open long'
+          timeout: 60000
+      - takeScreenshot: 05-order
+      - tapOn:
+          id: 'submit-order'
+      - extendedWaitUntil:
+          visible: 'Authorize'
+          timeout: 60000
+      - takeScreenshot: 06-wallet-sign
+      - tapOn: 'Authorize'
+      - extendedWaitUntil:
+          visible:
+            id: 'position-status'
+          timeout: 60000
+      - takeScreenshot: 07-position-opening
+
+      # The keeper publishes the round's prices and the position opens.
+      - extendedWaitUntil:
+          visible: 'Open'
+          timeout: 300000
+      - takeScreenshot: 08-position-open
+      - tapOn:
+          id: 'position-details'
+      - takeScreenshot: 09-position-legs
+
+      # Close it and wait for settlement.
+      - tapOn:
+          id: 'close-position'
+      - extendedWaitUntil:
+          visible: 'Authorize'
+          timeout: 60000
+      - tapOn: 'Authorize'
+      - extendedWaitUntil:
+          visible: 'Settled'
+          timeout: 300000
+      - takeScreenshot: 10-position-settled
+
+# A shared index arrives as a link.
+- openLink: 'longtail://i?i=bitcoin~6000,ethereum~4000'
+- extendedWaitUntil:
+    visible: 'BTC 60%'
+    timeout: 60000
+- extendedWaitUntil:
+    visible: 'ETH 40%'
+    timeout: 60000
+- takeScreenshot: 11-index-from-link
+
+# The synthetic market only falls, so the long lost and minted reward tokens: stake them. On live
+# prices the long may have won, and there is nothing to stake.
+- tapOn:
+    id: 'tab-pool'
+- takeScreenshot: 12-pool
+- runFlow:
+    when:
+      true: ${TRADE == 'true' && MARKET != 'live'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: 'stake'
+          direction: DOWN
+          timeout: 30000
+      - extendedWaitUntil:
+          visible:
+            id: 'reward-wallet'
+            text: '0\.\d+'
+          timeout: 60000
+      - tapOn:
+          id: 'stake-max'
+      - tapOn:
+          id: 'stake'
+      - extendedWaitUntil:
+          visible: 'Authorize'
+          timeout: 60000
+      - tapOn: 'Authorize'
+      - extendedWaitUntil:
+          visible:
+            id: 'reward-staked'
+            text: '0\.\d+'
+          timeout: 60000
+      - takeScreenshot: 13-staked

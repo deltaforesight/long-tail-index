@@ -21,6 +21,16 @@ A visitor without a wallet extension can use the demo wallet: a burner key kept 
 | --- | --- |
 | ![Asset picker showing top gainers](docs/screenshots/picker.png) | ![A settled position with its price breakdown](docs/screenshots/settled.png) |
 
+## The Android app
+
+`mobile/` is a native Android app for the Solana Seeker and for any Android phone with a Mobile Wallet Adapter wallet. It does what the web app does (build an index, backtest it, open and close positions, follow the pool, stake rewards) and signs with the wallet on the phone.
+
+| Build an index | Backtest it | Order | Settled |
+| --- | --- | --- | --- |
+| ![The index builder on Android](docs/screenshots/android-index.png) | ![The backtest on Android](docs/screenshots/android-backtest.png) | ![The order ticket on Android](docs/screenshots/android-order.png) | ![A settled position on Android](docs/screenshots/android-settled.png) |
+
+These screens come from the emulator run in CI, which trades on a local validator against a synthetic market.
+
 ## Run it
 
 ### The whole stack on your machine
@@ -68,9 +78,23 @@ npm start
 
 The Devnet binary is sBPF v3, built with platform-tools v1.57; deploying it needs a CLI that supports sBPF v3 (Anza Solana CLI 4.5.0-rc.1 was used). The pool starts with zero USDC.
 
-To host it, the `Dockerfile` runs the same process. Give it the variables from `.env.example`; a keypair variable accepts the key file's JSON array in place of a path. Setting `FAUCET_KEYPAIR` to a wallet that holds Devnet SOL and USDC turns on the demo wallet. Behind a reverse proxy, set `TRUST_PROXY` to the number of proxies so the request and faucet limits count each visitor.
+To host it, the `Dockerfile` runs the same process. Give it the variables from `.env.example`; a keypair variable accepts the key file's JSON array in place of a path. Setting `FAUCET_KEYPAIR` to a wallet that holds Devnet SOL and USDC turns on the demo wallet. The server batches its reads and confirms transactions by polling, so the public Devnet endpoint carries a demo; point `RPC_URL` at a dedicated endpoint for more traffic. Behind a reverse proxy, set `TRUST_PROXY` to the number of proxies so the request and faucet limits count each visitor.
 
-## How CoinGecko API is used
+### The Android app
+
+Needs Node.js 22, JDK 17, the Android SDK and an emulator or a phone. The app talks to the server above, so start `npm run local` (or `npm start`) first.
+
+```sh
+cd mobile
+npm ci
+cp .env.example .env                                  # the server's address; an emulator reaches this machine at 10.0.2.2
+npx solana-mobile@latest device install fakewallet    # the Mobile Wallet Adapter test wallet, for an emulator
+npx expo run:android
+```
+
+On a phone, set `EXPO_PUBLIC_API_URL` in `mobile/.env` to an address the phone can reach. `npx expo run:android --variant release` builds the standalone APK.
+
+## How Coingecko API is used
 
 Every price, chart and list in the app comes from CoinGecko. The API key stays on the server.
 
@@ -98,9 +122,20 @@ A native Rust program (`program/src/lib.rs`) holds all funds and does all the ac
 
 Positions, claims, price accounts, pool cash and the reward mint are all readable in Solana Explorer.
 
-The settled short shown earlier and the long below are one index traded from both sides, in the same two rounds, on an empty pool. The index fell 0.109%. The long lost 0.010924 USDC, which paid the short's 0.009831 USDC profit and left 0.001093 USDC in the pool. The long received 0.020755 reward tokens: one per USDC lost, and one more per USDC that repaid the waiting winner.
+The settled short shown earlier and the long below are one index traded from both sides, in the same two rounds, on Devnet ([short](https://explorer.solana.com/address/9tXBmrMbP9tug9baRhJDV7s9RxekcxgKUVkpnMnnGtUZ?cluster=devnet), [long](https://explorer.solana.com/address/ApautSPsej23qHc6KXhg3Vp15qsquKxKXNy5ovbFDReY?cluster=devnet)). The index fell 0.042%. The long lost 0.000833 USDC, which paid the short's 0.000749 USDC profit and left the rest in the pool. The long received 0.001365 reward tokens: one per USDC lost, and one more per USDC that repaid the part of the short's profit the pool could not pay at once.
 
 ![The same index from the losing side, with the reward tokens it minted](docs/screenshots/settled-loss.png)
+
+## How Solana Mobile is used
+
+- **Official template, native screens.** `mobile/` was scaffolded with `npx solana-mobile@latest create` (the `expo-web3js-wallet` template; its untouched output is the first commit under `mobile/`). Every screen, chart and gesture after that is React Native written for this app. There is no WebView.
+- **Mobile Wallet Adapter.** Connecting and every signature (open, close, stake, unstake, claim) go through Mobile Wallet Adapter: Seed Vault Wallet on a Seeker, any MWA wallet on another phone. The wallet signs and the app submits through the server's RPC proxy, so the phone needs no RPC endpoint of its own.
+- **The same transactions as the web app.** `mobile/shared` re-exports `chain.mjs`, `index-math.mjs` and `web/format.mjs`, so instructions, the profit-and-loss estimate and number formatting are one implementation for the web app, the server and the phone.
+- **Seeker.** The Wallet tab shows the wallet's `.skr` name and whether it holds a Seeker Genesis Token. The server reads both from Solana mainnet with `@solana-mobile/skr-domain` and `@solana-mobile/skr-genesis-token` (`seeker.mjs`). The **Seeker** starting point builds an index around SKR.
+- **What a phone adds.** A notification when the price round of an order or a close arrives, haptics on fills and settlements, dragging across the backtest to read any hour, sharing an index as a QR code and scanning one with the camera, and `longtail://` links that open the app on an index.
+- **No key in the APK.** The app holds one setting, the server's address. The CoinGecko key and the RPC endpoint stay on the server.
+
+CI builds the release APK and runs it on an emulator with the Mobile Wallet Adapter test wallet, a local validator, the program and the keeper: connect, get test funds, open a long, see it fill at the next round, close it, see it settle, load an index from a link and stake the reward tokens (`mobile/e2e`, `.github/workflows/android.yml`). Given the public server's address, the same workflow builds the APK for phones, signs it and runs it against that server on Devnet, where the wallet verifies the app's signature against the server's `/.well-known/assetlinks.json`. That run stops before the faucet; the trade on Devnet is a manual run, because each one funds a new wallet from the server's test funds.
 
 ## Numbers and risk
 

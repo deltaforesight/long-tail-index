@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixedUnits, maxProfit, nextRound, rawPrice, settlePnl } from '../chain.mjs';
 import { basketReturn, indexSeries, payoff, proportionalWeights, seriesStats } from '../index-math.mjs';
-import { headlineUsdc, roughUsdc, signedUsdc } from '../web/format.mjs';
+import { headlineUsdc, price, roughUsdc, signedUsdc, volume } from '../web/format.mjs';
 
 const close = (actual, expected, tolerance = 1e-9) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} is not within ${tolerance} of ${expected}`);
@@ -99,4 +99,12 @@ test('a small amount on screen is never rounded to zero', () => {
   assert.equal(headlineUsdc(-6728n), '\u22120.0067 USDC');
   assert.equal(headlineUsdc(1_234_567n), '+1.23 USDC');
   assert.equal(signedUsdc(-6728n), '\u22120.006728 USDC');
+});
+
+test('prices and volumes read the same in every JavaScript engine', () => {
+  assert.deepEqual([805_704_433, 31e9, 2_376_245_354, 12_197_113, 999_950, 1050, 950, 4.2e15].map(volume),
+    ['$805.7M', '$31B', '$2.4B', '$12.2M', '$1M', '$1.1K', '$950', '$4200T']);
+  assert.equal(volume(0), '—');
+  assert.deepEqual([46_795.4, 1000, 124.449, 1, 0.99996, 0.19042, 0.008185, 0.00000184, 1.84e-7, 0].map(price),
+    ['$46,795', '$1,000', '$124.45', '$1.00', '$1', '$0.1904', '$0.008185', '$0.00000184', '$0.000000184', '$0']);
 });

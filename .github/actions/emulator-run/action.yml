@@ -1,0 +1,64 @@
+name: Run the app on an emulator
+description: >-
+  Boots an Android emulator, installs the APK and the Mobile Wallet Adapter test wallet, and drives
+  mobile/e2e/flow.yaml with Maestro. Needs a checkout and Node.js.
+inputs:
+  apk:
+    description: Path of the APK to install
+    required: true
+  market:
+    description: synthetic for the local stack of mobile/e2e/stack.sh, live for an APK that talks to the public server
+    default: synthetic
+  trade:
+    description: false stops before the faucet and spends none of the server's test funds
+    default: 'true'
+  verified:
+    description: true when the wallet must report the app as verified, which takes the release-key APK
+    default: 'false'
+  output:
+    description: Folder that receives the screenshots, recordings and logs
+    required: true
+runs:
+  using: composite
+  steps:
+    # The emulator's data partition needs several gigabytes the runner does not have to spare.
+    - name: Free disk space
+      shell: bash
+      run: |
+        sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+          /usr/local/lib/android/sdk/ndk /usr/share/swift /usr/local/.ghcup /opt/hostedtoolcache/go
+        df -h /
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: 17
+    - name: Install Maestro
+      shell: bash
+      run: |
+        curl --fail --silent --show-error --location https://get.maestro.mobile.dev | bash
+        echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+    - name: Enable KVM
+      shell: bash
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+    - name: Drive the app
+      uses: reactivecircus/android-emulator-runner@v2
+      env:
+        APK: ${{ inputs.apk }}
+        OUT: ${{ inputs.output }}
+        MARKET: ${{ inputs.market }}
+        TRADE: ${{ inputs.trade }}
+        VERIFIED: ${{ inputs.verified }}
+        MAESTRO_CLI_NO_ANALYTICS: 1
+      with:
+        api-level: 35
+        arch: x86_64
+        target: google_apis
+        profile: pixel_7
+        ram-size: 3072M
+        disk-size: 4G
+        disable-animations: true
+        emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+        script: bash mobile/e2e/run.sh

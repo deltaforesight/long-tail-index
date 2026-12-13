@@ -54,6 +54,14 @@ appId: com.deltaforesight.longtailindex
       text: '40%'
     timeout: 30000
 - takeScreenshot: 01b-seeker-index
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: 'index-weight-seeker'
+      text: '40%'
+    timeout: 60000
 - tapOn:
     id: 'build-index'
 - tapOn:

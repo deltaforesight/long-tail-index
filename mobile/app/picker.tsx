@@ -178,7 +178,7 @@ export default function PickerScreen() {
             <Txt weight="700" style={{ flex: 1 }}>
               {leg.symbol}
             </Txt>
-            <View style={styles.weight}>
+            <View style={[styles.weight, mode === 'custom' && styles.weightField]}>
               {mode === 'custom' ? (
                 <TextInput
                   value={Object.hasOwn(inputs, leg.id) ? inputs[leg.id] : ''}
@@ -187,7 +187,7 @@ export default function PickerScreen() {
                   keyboardType="decimal-pad"
                   selectTextOnFocus
                   maxLength={6}
-                  style={styles.input}
+                  style={[styles.input, styles.weightInput]}
                   testID={`builder-weight-${leg.id}`}
                 />
               ) : (
@@ -390,10 +390,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'flex-end',
     alignItems: 'center',
-    borderRadius: 9,
-    borderWidth: 1,
-    borderColor: color.lineStrong,
     gap: 3,
   },
+  weightField: { borderRadius: 9, borderWidth: 1, borderColor: color.lineStrong },
+  weightInput: { width: 60, height: 40, padding: 0, textAlign: 'right', fontWeight: '700' },
   total: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
 })

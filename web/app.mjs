@@ -2,7 +2,8 @@ import { Connection, Keypair, PublicKey, Transaction } from '@solana/web3.js';
 import { claimRewardsIx, closeIx, coinIdValid, ensureAta, fixedUnits, maxProfit, MARGIN_MAX, MARGIN_MIN, MAX_EXPOSURE,
   nextRound, openIx, positionKey, PRESET, PRICE_UNIT, quoteDeadline, rawPrice, rewardKey, settlePnl, stakeIx,
   SUPPLY_UNIT } from '../chain.mjs';
-import { indexSeries, payoff, proportionalWeights, RANGES, seriesStats } from '../index-math.mjs';
+import { equalIndexWeights, indexFromTheme, indexSeries, isIndexReady, parseWeightPercent, payoff,
+  proportionalWeights, RANGES, SEEKER_INDEX, seriesStats, totalWeight } from '../index-math.mjs';
 import { lineChart, payoffChart, sparkline } from './chart.mjs';
 import { clock, countdown, headlineUsdc, number, percent, price, roughUsdc, shortKey, signedAmount, signedUsdc, tone, units, usdc,
   volume } from './format.mjs';
@@ -48,7 +49,13 @@ let quoteStatus = 'Loading prices';
 let searchRequest = 0;
 let searchTimer;
 let positionsKey;
+const SEEKER_THEME = 'seeker-index';
 let pickerTheme = '';
+let searchAssets = [];
+let searchNotice = '';
+let selected = [];
+let weightInputs = new Map();
+let weightMode = 'equal';
 let chartFrame = 0;
 
 const now = () => Date.now() / 1000 + clockOffset;
@@ -144,7 +151,7 @@ function assetIdentity(asset, container, color = colorOf(asset.id)) {
   container.append(assetMark(asset, color), name);
   return container;
 }
-const sumWeights = () => legs.reduce((sum, asset) => sum + asset.weight, 0);
+const sumWeights = () => totalWeight(legs);
 const freshQuote = quote => Boolean(quote) && now() - quote.updated <= 300;
 const readyQuote = quote => freshQuote(quote) && quote.liquid;
 
@@ -154,25 +161,17 @@ function renderAllocation() {
   const total = sumWeights();
   $('weight-total').textContent = number(total / 100) + '%';
   $('weight-total').classList.toggle('warning', total !== 10000);
-  $('normalize').hidden = total === 10000 || total === 0 || legs.length < 2;
   $('asset-count').textContent = `${legs.length} ${legs.length === 1 ? 'asset' : 'assets'}`;
-  $('add-asset-label').textContent = legs.length === 5 ? 'Replace asset' : 'Add asset';
-  $('add-asset-icon').textContent = legs.length === 5 ? '↔' : '+';
-  $('equal-weight').disabled = !legs.length;
-  $('cap-weight').disabled = legs.length < 2 || !legs.every(leg => meta.get(leg.id)?.cap > 0);
-  $('share').disabled = legs.length < 2 || total !== 10000;
+  $('share').disabled = !isIndexReady(legs);
   const segments = [];
   const displayTotal = Math.max(10000, total);
   for (const asset of legs.filter(asset => asset.weight > 0)) {
     const share = asset.weight * 100 / displayTotal;
-    const segment = el('button', share >= 9 ? asset.symbol : '', 'allocation-segment');
+    const segment = el('span', share >= 9 ? asset.symbol : '', 'allocation-segment');
     if (share >= 9) segment.append(el('span', ` ${number(Math.round(asset.weight / 10) / 10)}%`, 'allocation-share'));
-    segment.type = 'button';
     segment.title = `${asset.symbol} · ${number(asset.weight / 100)}%`;
-    segment.setAttribute('aria-label', `Edit ${segment.title}`);
     segment.style.setProperty('--asset-color', colorOf(asset.id));
     segment.style.flex = String(asset.weight);
-    segment.onclick = () => document.getElementById('weight-' + asset.id)?.focus();
     segments.push(segment);
   }
   if (total < 10000) {
@@ -271,40 +270,15 @@ function renderAssets() {
   $('assets').replaceChildren(...legs.map(asset => {
     const row = el('tr');
     row.dataset.id = asset.id;
-    const identity = assetIdentity(asset, el('button', '', 'asset-identity'));
-    identity.type = 'button';
-    identity.setAttribute('aria-label', 'Replace ' + asset.symbol);
-    identity.onclick = () => openAssetPicker(asset.id);
     const idCell = el('td');
-    idCell.append(identity);
+    idCell.append(assetIdentity(asset, el('span', '', 'asset-identity')));
     const priceCell = el('td', '', 'asset-price');
     priceCell.append(el('span', '—', 'price-value'), el('small', '', 'price-change'));
-    const input = el('input');
-    Object.assign(input, {id:'weight-' + asset.id, type:'number', inputMode:'decimal', min:'0.01', max:'100', step:'0.01', value:String(asset.weight / 100)});
-    input.setAttribute('aria-label', asset.symbol + ' weight');
-    input.oninput = () => {
-      asset.weight = Math.max(0, Math.min(10000, Math.round(Number(input.value) * 100)));
-      store('lti.index', legs);
-      renderAllocation(); renderOrder();
-    };
-    input.onchange = () => { input.value = String(asset.weight / 100); };
-    const weightBox = el('span', '', 'weight-box');
-    weightBox.style.setProperty('--asset-color', colorOf(asset.id));
-    const suffix = el('span','%');
-    suffix.setAttribute('aria-hidden','true');
-    weightBox.append(input, suffix);
+    const weight = el('span', number(asset.weight / 100) + '%', 'index-weight');
+    weight.style.setProperty('--asset-color', colorOf(asset.id));
     const weightCell = el('td');
-    weightCell.append(weightBox);
-    const remove = el('button', '×', 'icon-button');
-    remove.type = 'button';
-    remove.setAttribute('aria-label', 'Remove ' + asset.symbol);
-    remove.onclick = () => {
-      setLegs(redistribute(legs.filter(leg => leg.id !== asset.id)));
-      $('add-asset').focus();
-    };
-    const removeCell = el('td');
-    removeCell.append(remove);
-    row.append(idCell, el('td', '', 'col-spark'), priceCell, el('td', '—', 'col-change'), el('td', '—', 'col-volume'), weightCell, removeCell);
+    weightCell.append(weight);
+    row.append(idCell, el('td', '', 'col-spark'), priceCell, el('td', '—', 'col-change'), el('td', '—', 'col-volume'), weightCell);
     return row;
   }));
   $('basket-empty').hidden = legs.length >= 2;
@@ -312,125 +286,183 @@ function renderAssets() {
   renderPrices();
 }
 
-function redistribute(assets, budget = 10000) {
-  const weights = assets.reduce((sum, asset) => sum + asset.weight, 0);
-  let allocated = 0;
-  let seen = 0;
-  return assets.map((asset, i) => {
-    seen += asset.weight;
-    const cumulative = Math.floor((budget - assets.length) * (weights ? seen / weights : (i + 1) / assets.length));
-    const weight = 1 + cumulative - allocated;
-    allocated = cumulative;
-    return {...asset, weight};
-  });
-}
+/* ── Guided index builder ──────────────────────────────────────────────── */
 
-/* ── Asset picker ──────────────────────────────────────────────────────── */
+const weightMap = entries => new Map(entries.map(leg => [leg.id, String(leg.weight / 100)]));
+const hasEqualWeights = entries => equalIndexWeights(entries).every((leg, i) => leg.weight === entries[i].weight);
+const draftLegs = () => weightMode === 'equal' ? equalIndexWeights(selected)
+  : selected.map(({id, symbol, name}) => ({id, symbol, name, weight: parseWeightPercent(weightInputs.get(id) ?? '')}));
+const presetIndex = () => pickerTheme === SEEKER_THEME ? SEEKER_INDEX : PRESET;
+const suggestedIndex = () => pickerTheme && pickerTheme !== SEEKER_THEME ? indexFromTheme(searchAssets) : presetIndex();
 
-function renderSearch(list) {
-  const current = new Set(legs.map(asset => asset.id));
-  $('search-results').replaceChildren(...list.map(asset => {
-    const button = assetIdentity(asset, el('button', '', 'search-option'), colors[0]);
-    button.type = 'button';
-    button.setAttribute('aria-label', `${asset.symbol} · ${asset.name}`);
+function renderSelected() {
+  const ids = new Set(selected.map(asset => asset.id));
+  const full = selected.length === 5;
+  $('builder-selected-count').textContent = `${selected.length} selected`;
+  $('builder-next').disabled = selected.length < 2;
+  $('use-preset').hidden = $('query').value.trim().length >= 2 || Boolean(searchNotice) || !isIndexReady(suggestedIndex());
+  for (const [i, button] of [...$('search-results').querySelectorAll('button')].entries()) {
+    const asset = searchAssets[i];
+    const checked = ids.has(asset.id);
     const low = asset.volume != null && asset.liquid === false;
-    button.disabled = current.has(asset.id) || low;
-    if (asset.usd != null) {
-      const figures = el('span', '', 'option-figures');
-      figures.append(el('b', price(asset.usd)), el('small', asset.change == null ? '' : percent(asset.change / 100), tone(asset.change ?? 0)));
-      button.append(figures, el('span', volume(asset.volume), 'option-volume'));
-    }
-    button.append(el('span', current.has(asset.id) ? 'In index' : low ? 'Low volume' : '+', 'option-action'));
-    button.onclick = () => {
-      meta.set(asset.id, {...meta.get(asset.id), ...asset});
-      const entry = { id: asset.id, symbol: asset.symbol, name: asset.name };
-      const replacing = $('replace-row').hidden ? '' : $('replace-asset').value;
-      assetDialog.close();
-      if (replacing) setLegs(legs.map(leg => leg.id === replacing ? {...entry, weight:leg.weight} : leg));
-      else {
-        const weight = Math.floor(10000 / (legs.length + 1));
-        setLegs([...redistribute(legs, 10000 - weight), {...entry, weight}]);
-      }
-      document.getElementById('weight-' + asset.id)?.focus();
+    button.setAttribute('aria-checked', String(checked));
+    button.disabled = !checked && (full || low);
+  }
+  $('selected-assets').replaceChildren(...selected.map((asset, i) => {
+    const chip = el('button', asset.symbol + ' ×', 'chip selected-asset');
+    chip.type = 'button';
+    chip.setAttribute('aria-label', 'Remove ' + asset.symbol);
+    chip.onclick = () => {
+      toggleSelection(asset);
+      ($('selected-assets').children[i] ?? $('selected-assets').lastElementChild ?? $('query')).focus();
     };
-    return button;
+    return chip;
   }));
 }
-const searchMessage = text => $('search-results').replaceChildren(el('p', text, 'search-message'));
-const demoAssets = () => PRESET.filter(asset => !legs.some(leg => leg.id === asset.id)).map(asset => ({...asset, ...meta.get(asset.id)}));
+
+function toggleSelection(asset) {
+  if (selected.some(entry => entry.id === asset.id)) selected = selected.filter(entry => entry.id !== asset.id);
+  else if (selected.length < 5) selected = [...selected, asset];
+  renderSelected();
+}
+
+function renderSearch(list, message = '') {
+  searchAssets = list;
+  searchNotice = message;
+  $('search-results').replaceChildren(...(message ? [el('p', message, 'search-message')] : list.map(asset => {
+    const button = assetIdentity(asset, el('button', '', 'search-option'), colors[0]);
+    button.type = 'button';
+    button.setAttribute('role', 'checkbox');
+    button.setAttribute('aria-label', `${asset.symbol} · ${asset.name}`);
+    if (asset.volume != null && asset.liquid === false) button.append(el('span', 'Low volume', 'option-volume'));
+    const mark = el('span', '', 'builder-checkbox');
+    mark.setAttribute('aria-hidden', 'true');
+    button.append(mark);
+    button.onclick = () => toggleSelection(asset);
+    return button;
+  })));
+  renderSelected();
+}
+
+function setBuilderStage(weights) {
+  $('asset-dialog-title').textContent = weights ? 'Set weights' : 'Choose assets';
+  $('builder-step').textContent = weights ? 'Step 2 of 2' : 'Step 1 of 2';
+  $('builder-choose').hidden = $('builder-selected-count').hidden = $('builder-next').hidden = weights;
+  $('builder-weights').hidden = $('builder-back').hidden = $('builder-apply').hidden = !weights;
+  if (weights) renderBuilderWeights();
+  $('asset-dialog-title').focus();
+}
+
 async function showTheme(id) {
   pickerTheme = id;
   const request = ++searchRequest;
   for (const chip of $('picker-themes').children) chip.setAttribute('aria-pressed', String(chip.dataset.theme === id));
-  if (!id) { renderSearch(demoAssets()); return; }
-  searchMessage('Loading from CoinGecko…');
+  if (!id || id === SEEKER_THEME) {
+    renderSearch(presetIndex().map(asset => ({...asset, ...meta.get(asset.id)})));
+    return;
+  }
+  renderSearch([], 'Loading from CoinGecko…');
   try {
     const list = await api('/api/theme', {id});
-    if (assetDialog.open && request === searchRequest) list.length ? renderSearch(list) : searchMessage('No assets in this theme right now');
+    if (assetDialog.open && request === searchRequest) renderSearch(list, list.length ? '' : 'No assets in this theme right now');
   } catch (error) {
-    if (assetDialog.open && request === searchRequest) searchMessage(error.message);
+    if (assetDialog.open && request === searchRequest) renderSearch([], error.message);
   }
 }
-function openAssetPicker(replaceId = '') {
-  const replacement = replaceId || (legs.length === 5 ? legs.at(-1).id : '');
-  $('asset-dialog-title').textContent = replacement ? 'Replace asset' : 'Add asset';
-  $('replace-row').hidden = !replacement;
-  $('replace-asset').replaceChildren(...legs.map(asset => new Option(asset.symbol, asset.id)));
-  if (replacement) $('replace-asset').value = replacement;
+
+function openIndexBuilder(edit = false) {
+  const initial = edit ? legs : [];
+  selected = initial.map(leg => ({...meta.get(leg.id), ...leg}));
+  weightInputs = weightMap(initial);
+  weightMode = hasEqualWeights(initial) ? 'equal' : 'custom';
   $('query').value = '';
   assetDialog.showModal();
-  void showTheme(demoAssets().length ? '' : config.themes[0]?.id ?? '');
-  $('query').focus();
+  setBuilderStage(false);
+  void showTheme('');
 }
+
 async function lookup() {
   const query = $('query').value.trim();
   if (query.length < 2) { void showTheme(pickerTheme); return; }
   const request = ++searchRequest;
   for (const chip of $('picker-themes').children) chip.setAttribute('aria-pressed', 'false');
-  searchMessage('Searching CoinGecko…');
+  renderSearch([], 'Searching CoinGecko…');
   try {
     const list = await api('/api/search', {q:query});
-    if (!assetDialog.open || request !== searchRequest) return;
-    if (list.length) renderSearch(list);
-    else searchMessage('No results');
+    if (assetDialog.open && request === searchRequest) renderSearch(list, list.length ? '' : 'No results');
   } catch {
-    if (assetDialog.open && request === searchRequest) searchMessage('Search unavailable');
+    if (assetDialog.open && request === searchRequest) renderSearch([], 'Search unavailable');
   }
 }
-// One click builds an equal-weight index from the first five liquid assets of a CoinGecko category or ranking.
-async function startFromTheme(theme, chip) {
-  chip.disabled = true;
-  try {
-    const seen = new Set();
-    const chosen = (await api('/api/theme', {id: theme.id})).filter(asset => {
-      const issuer = asset.name.split(/[\s(]/)[0].toLowerCase();   // one wrapper per underlying name
-      if (!asset.liquid || seen.has(issuer)) return false;
-      seen.add(issuer);
-      return true;
-    }).slice(0, 5);
-    if (chosen.length < 2) throw Error('Not enough liquid assets in this theme right now');
-    for (const asset of chosen) meta.set(asset.id, {...asset, loaded: true});
-    const weights = proportionalWeights(chosen.map(() => 1));
-    setLegs(chosen.map((asset, i) => ({ id: asset.id, symbol: asset.symbol, name: asset.name, weight: weights[i] })));
-    toast(`${theme.label}: top ${chosen.length} ${theme.by}, equal weight`);
-  } catch (error) { toast(error.message, {error: true}); }
-  finally { chip.disabled = false; }
-}
-function renderThemes() {
-  const label = el('span', 'Start from', 'themes-label');
-  $('themes').replaceChildren(label, ...config.themes.map(theme => {
-    const chip = el('button', theme.label, 'chip theme-chip');
-    chip.type = 'button';
-    chip.onclick = () => void startFromTheme(theme, chip);
-    return chip;
-  }));
-  $('picker-themes').replaceChildren(...[{ id: '', label: 'Demo assets' }, ...config.themes].map(theme => {
+
+function renderPickerThemes() {
+  $('picker-themes').replaceChildren(...[{ id: '', label: 'Example' }, { id: SEEKER_THEME, label: 'Seeker' }, ...config.themes].map(theme => {
     const chip = el('button', theme.label, 'chip theme-chip');
     chip.type = 'button';
     chip.dataset.theme = theme.id;
-    chip.onclick = () => { $('query').value = ''; void showTheme(theme.id); };
+    chip.setAttribute('aria-pressed', String($('query').value.trim().length < 2 && pickerTheme === theme.id));
+    chip.onclick = () => { clearTimeout(searchTimer); $('query').value = ''; void showTheme(theme.id); };
     return chip;
   }));
+}
+
+function renderBuilderWeights() {
+  const custom = weightMode === 'custom';
+  $('builder-equal').setAttribute('aria-pressed', String(!custom));
+  $('builder-custom').setAttribute('aria-pressed', String(custom));
+  $('builder-weight-list').replaceChildren(...draftLegs().map((leg, i) => {
+    const row = assetIdentity(leg, el('div', '', 'builder-weight-row'), colors[i]);
+    const weight = el('span', '', 'builder-weight-field');
+    if (custom) {
+      const input = el('input');
+      Object.assign(input, {type:'text', inputMode:'decimal', maxLength:6, value:weightInputs.get(leg.id) ?? ''});
+      input.setAttribute('aria-label', leg.symbol + ' weight');
+      input.oninput = () => { weightInputs.set(leg.id, input.value); renderBuilderWeightSummary(); };
+      weight.append(input, el('span', '%'));
+    } else {
+      weight.textContent = number(leg.weight / 100) + '%';
+    }
+    row.append(weight);
+    return row;
+  }));
+  renderBuilderWeightSummary();
+}
+
+function renderBuilderWeightSummary() {
+  const entries = draftLegs();
+  const total = totalWeight(entries);
+  const ready = isIndexReady(entries);
+  const missing = entries.some(leg => !leg.weight);
+  const custom = weightMode === 'custom';
+  const segments = entries.flatMap((leg, i) => {
+    if (!leg.weight) return [];
+    const fill = el('span', '', 'allocation-segment');
+    fill.style.background = colors[i];
+    fill.style.flex = String(leg.weight);
+    return [fill];
+  });
+  if (total < 10000) {
+    const gap = el('span', '', 'allocation-gap');
+    gap.style.flex = String(10000 - total);
+    segments.push(gap);
+  }
+  $('builder-allocation').replaceChildren(...segments);
+  $('builder-total').textContent = number(total / 100) + '%';
+  $('builder-total').classList.toggle('warning', !ready);
+  $('builder-error').hidden = ready;
+  $('builder-error').textContent = ready ? '' : missing
+    ? 'Enter a weight from 0.01% to 100% for each asset.'
+    : 'Your weights must add up to 100%.';
+  $('builder-fit').hidden = !custom || ready || missing;
+  $('builder-cap').hidden = !custom || selected.some(asset => !((asset.cap ?? meta.get(asset.id)?.cap) > 0));
+  $('builder-weight-actions').hidden = $('builder-fit').hidden && $('builder-cap').hidden;
+  $('builder-apply').disabled = !ready;
+}
+
+function setDraftWeights(amounts) {
+  const weights = proportionalWeights(amounts);
+  weightInputs = weightMap(selected.map((asset, i) => ({...asset, weight:weights[i]})));
+  renderBuilderWeights();
 }
 
 /* ── Backtest ──────────────────────────────────────────────────────────── */
@@ -970,14 +1002,44 @@ function chooseWallet() {
 /* ── Wiring ────────────────────────────────────────────────────────────── */
 
 $('connect').onclick = chooseWallet;
-$('add-asset').onclick = () => openAssetPicker();
-$('equal-weight').onclick = () => setLegs(redistribute(legs.map(asset => ({...asset, weight:0}))));
-$('normalize').onclick = () => setLegs(redistribute(legs));
-$('cap-weight').onclick = () => {
-  const weights = proportionalWeights(legs.map(leg => meta.get(leg.id)?.cap ?? 0));
-  setLegs(legs.map((leg, i) => ({...leg, weight: weights[i]})));
+$('build-index').onclick = () => openIndexBuilder();
+$('edit-index').onclick = () => openIndexBuilder(true);
+$('builder-next').onclick = () => {
+  if (selected.length < 2 || selected.length > 5) return;
+  if (selected.length !== weightInputs.size || selected.some(asset => !weightInputs.has(asset.id))) {
+    weightMode = 'equal';
+    weightInputs = weightMap(equalIndexWeights(selected));
+  }
+  setBuilderStage(true);
 };
-$('preset').onclick = () => setLegs(PRESET.map(asset => ({...asset})));
+$('use-preset').onclick = () => {
+  const preset = suggestedIndex();
+  if (!isIndexReady(preset) || searchNotice || $('query').value.trim().length >= 2) return;
+  selected = preset.map(leg => ({...meta.get(leg.id), ...searchAssets.find(asset => asset.id === leg.id), ...leg}));
+  weightMode = hasEqualWeights(preset) ? 'equal' : 'custom';
+  weightInputs = weightMap(preset);
+  setBuilderStage(true);
+};
+$('builder-back').onclick = () => setBuilderStage(false);
+$('builder-equal').onclick = () => {
+  weightMode = 'equal';
+  renderBuilderWeights();
+};
+$('builder-custom').onclick = () => {
+  if (weightMode === 'custom') return;
+  weightInputs = weightMap(equalIndexWeights(selected));
+  weightMode = 'custom';
+  renderBuilderWeights();
+};
+$('builder-fit').onclick = () => setDraftWeights(draftLegs().map(leg => leg.weight));
+$('builder-cap').onclick = () => setDraftWeights(selected.map(asset => asset.cap ?? meta.get(asset.id)?.cap ?? 0));
+$('builder-apply').onclick = () => {
+  const entries = draftLegs();
+  if (!isIndexReady(entries)) return;
+  for (const asset of selected) meta.set(asset.id, {...meta.get(asset.id), ...asset});
+  setLegs(entries);
+  assetDialog.close();
+};
 $('share').onclick = async () => {
   const url = new URL(location.pathname, location.origin);
   url.searchParams.set('i', legs.map(leg => leg.id + '~' + leg.weight).join(','));
@@ -991,10 +1053,11 @@ for (const dialog of [assetDialog, walletDialog]) {
     if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
   } };
 }
-assetDialog.onclose = () => { clearTimeout(searchTimer); searchRequest++; };
+assetDialog.onclose = () => { if (!assetDialog.open) { clearTimeout(searchTimer); searchRequest++; } };
 $('query').oninput = () => {
   clearTimeout(searchTimer);
   searchRequest++;
+  if ($('query').value.trim().length >= 2) renderSearch([], 'Searching CoinGecko…');
   searchTimer = setTimeout(lookup, 250);
 };
 $('search').onsubmit = event => { event.preventDefault(); clearTimeout(searchTimer); void lookup(); };
@@ -1077,7 +1140,7 @@ try {
   explorerLink($('mint-link'), 'address', config.mint);
   const program = explorer('address', config.program.toBase58());
   if (program) $('program-link').href = program;
-  renderThemes();
+  renderPickerThemes();
   void loadDetails();
   if (stored('lti.wallet', '') === 'demo' && config.faucet) void connect(demoProvider());
   await Promise.all([refresh(), updateQuotes()]);

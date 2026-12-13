@@ -90,3 +90,44 @@ export function proportionalWeights(amounts) {
   for (let i = 0; left > 0; i = (i + 1) % count, left--) weights[order[i][1]]++;
   return weights;
 }
+
+// The built-in Seeker preset uses fixed weights, like the example index.
+export const SEEKER_INDEX = [
+  { id: 'seeker', symbol: 'SKR', name: 'Seeker', weight: 4000 },
+  { id: 'solana', symbol: 'SOL', name: 'Solana', weight: 3000 },
+  { id: 'jupiter-exchange-solana', symbol: 'JUP', name: 'Jupiter', weight: 1500 },
+  { id: 'bonk', symbol: 'BONK', name: 'Bonk', weight: 1500 },
+];
+
+export const totalWeight = legs => legs.reduce((sum, leg) => sum + leg.weight, 0);
+
+export function isIndexReady(legs) {
+  return legs.length >= 2 && legs.length <= 5 && new Set(legs.map(leg => leg.id)).size === legs.length
+    && legs.every(leg => Number.isInteger(leg.weight) && leg.weight > 0) && totalWeight(legs) === 10000;
+}
+
+// An unfinished or invalid percentage contributes zero and keeps the draft from being applied.
+export function parseWeightPercent(input) {
+  const text = input.trim();
+  if (!/^(?:\d{1,3}(?:[.,]\d{0,2})?|[.,]\d{1,2})$/.test(text)) return 0;
+  const weight = Math.round(Number(text.replace(',', '.')) * 100);
+  return weight <= 10000 ? weight : 0;
+}
+
+export function equalIndexWeights(assets) {
+  const weights = assets.length ? proportionalWeights(assets.map(() => 1)) : [];
+  return assets.map(({ id, symbol, name }, i) => ({ id, symbol, name, weight: weights[i] }));
+}
+
+export function indexFromTheme(assets) {
+  const seen = new Set();
+  const chosen = [];
+  for (const asset of assets) {
+    const issuer = asset.name.split(/[\s(]/)[0].toLowerCase();
+    if (!asset.liquid || seen.has(issuer)) continue;
+    seen.add(issuer);
+    chosen.push(asset);
+    if (chosen.length === 5) break;
+  }
+  return equalIndexWeights(chosen);
+}

@@ -15,17 +15,55 @@ appId: com.deltaforesight.longtailindex
     timeout: 60000
 - takeScreenshot: 01-trade
 
-# The Seeker starting point, then back to the demo index.
+# Create a two-asset draft, verify equal weights, then cancel it.
 - tapOn:
-    id: 'theme-seeker'
+    id: 'build-index'
+- assertVisible: 'Choose assets'
+- tapOn:
+    id: 'option-bitcoin'
+- tapOn:
+    id: 'option-hyperliquid'
+- tapOn:
+    id: 'builder-next'
+- assertVisible: 'Set weights'
+- assertVisible:
+    id: 'builder-total'
+    text: '100%'
+- takeScreenshot: 01a-build-index
+- pressKey: Back
+- assertVisible: 'Choose assets'
+- tapOn:
+    id: 'close'
+- assertVisible:
+    id: 'index-weight-bitcoin'
+    text: '30%'
+
+# Preview and apply the Seeker preset, then apply the example index for the trade below.
+- tapOn:
+    id: 'build-index'
+- tapOn:
+    id: 'picker-theme-seeker-index'
+- tapOn:
+    id: 'use-preset'
+- assertVisible: 'Set weights'
+- tapOn:
+    id: 'apply-index'
 - extendedWaitUntil:
-    visible: 'SKR 40%'
+    visible:
+      id: 'index-weight-seeker'
+      text: '40%'
     timeout: 30000
 - takeScreenshot: 01b-seeker-index
 - tapOn:
-    id: 'theme-demo'
+    id: 'build-index'
+- tapOn:
+    id: 'use-preset'
+- tapOn:
+    id: 'apply-index'
 - extendedWaitUntil:
-    visible: 'BTC 30%'
+    visible:
+      id: 'index-weight-bitcoin'
+      text: '30%'
     timeout: 30000
 - scrollUntilVisible:
     element:
@@ -133,10 +171,14 @@ appId: com.deltaforesight.longtailindex
 # A shared index arrives as a link.
 - openLink: 'longtail://i?i=bitcoin~6000,ethereum~4000'
 - extendedWaitUntil:
-    visible: 'BTC 60%'
+    visible:
+      id: 'index-weight-bitcoin'
+      text: '60%'
     timeout: 60000
 - extendedWaitUntil:
-    visible: 'ETH 40%'
+    visible:
+      id: 'index-weight-ethereum'
+      text: '40%'
     timeout: 60000
 - takeScreenshot: 11-index-from-link
 

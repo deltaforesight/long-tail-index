@@ -60,13 +60,15 @@ export function Sheet({
   title,
   footer,
   scroll = true,
+  onBack,
   children,
-}: PropsWithChildren<{ title: string; footer?: ReactNode; scroll?: boolean }>) {
+}: PropsWithChildren<{ title: string; footer?: ReactNode; scroll?: boolean; onBack?: () => void }>) {
   const insets = useSafeAreaInsets()
   const router = useRouter()
   return (
     <KeyboardAvoidingView behavior="padding" style={styles.page}>
       <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
+        {onBack ? <IconBtn icon="arrow-back" label="Back" onPress={onBack} testID="builder-back" /> : null}
         <Txt size={20} weight="700" style={{ flex: 1 }} numberOfLines={1}>
           {title}
         </Txt>

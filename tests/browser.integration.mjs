@@ -76,26 +76,35 @@ try {
   await page.locator('#wallet-options button', {hasText: 'Phantom'}).click();
   await waitText('#balance', '5 USDC');
 
-  // Build: replace, remove, add and reweight assets.
-  await page.getByRole('button', {name: 'Replace asset', exact: true}).click();
-  assert.equal(await page.getByLabel('Replace', {exact: true}).inputValue(), 'sp500-xstock');
-  await page.getByLabel('Find CoinGecko assets').fill('solana');
-  await page.getByRole('button', {name: 'SOL · Solana', exact: true}).click();
-  assert.equal(await page.getByLabel('SOL weight', {exact: true}).inputValue(), '15');
-  await waitText('#weight-total', '100%');
-  await page.getByRole('button', {name: 'Remove SOL', exact: true}).click();
-  await waitText('#asset-count', '4 assets');
-  await waitText('#weight-total', '100%');
-  await page.getByRole('button', {name: 'Add asset', exact: true}).click();
-  await page.getByRole('button', {name: /^SPYX ·/}).click();
-  await page.getByRole('button', {name: 'Equal weight', exact: true}).click();
-  assert.equal(await page.getByLabel('BTC weight', {exact:true}).inputValue(), '20');
-  await page.getByRole('button', {name: 'Reset demo index', exact: true}).click();
+  // Walk through creation, cancel the draft, then edit the active index.
+  await page.locator('#build-index').click();
+  assert.equal(await page.locator('#builder-next').isEnabled(), false);
+  await page.getByRole('checkbox', {name: 'BTC · Bitcoin', exact: true}).click();
+  assert.equal(await page.locator('#builder-next').isEnabled(), false);
+  await page.getByRole('searchbox', {name: 'Search assets'}).fill('solana');
+  await page.getByRole('checkbox', {name: 'SOL · Solana', exact: true}).click();
+  await waitText('#builder-selected-count', '2 selected');
+  await page.locator('#builder-next').click();
+  assert.deepEqual(await page.locator('.builder-weight-field').allTextContents(), ['50%', '50%']);
+  await page.locator('#builder-custom').click();
+  await page.getByLabel('BTC weight', {exact:true}).fill('60');
+  await waitText('#builder-total', '110%');
+  assert.equal(await page.locator('#builder-apply').isEnabled(), false);
+  await page.getByLabel('SOL weight', {exact:true}).fill('40');
+  await page.locator('#builder-back').click();
+  await page.locator('#builder-next').click();
+  assert.equal(await page.getByLabel('SOL weight', {exact:true}).inputValue(), '40');
+  await page.getByRole('button', {name: 'Cancel index editing'}).click();
+  await waitText('#asset-count', '5 assets');
+
+  await page.locator('#edit-index').click();
+  await page.locator('#builder-next').click();
   await page.getByLabel('HYPE weight', {exact:true}).fill('21');
-  await waitText('#weight-total', '101%');
-  await waitText('#order-label', 'Set weights to 100%');
-  assert.equal(await page.locator('#open').isEnabled(), false);
+  await waitText('#builder-total', '101%');
+  assert.equal(await page.locator('#builder-apply').isEnabled(), false);
+  await waitText('#weight-total', '100%');
   await page.getByLabel('BTC weight', {exact:true}).fill('29');
+  await page.locator('#builder-apply').click();
   await waitText('#weight-total', '100%');
 
   // The backtest follows the index, and the risk box states the caps before anything is signed.
@@ -158,8 +167,10 @@ try {
   await visitorText('#order-label', 'Open long', 60000);
   const demo = (await visitor.locator('#connect').getAttribute('aria-label')).replace('Wallet ', '');
   assert.ok(await connection.getBalance(new PublicKey(demo)) >= config.faucet.sol);
-  await visitor.locator('#themes .chip', {hasText: 'Trending'}).click();
-  await visitor.waitForFunction(() => /Trending: top \d/.test(document.querySelector('#toasts')?.textContent ?? ''), null, {timeout: 45000});
+  await visitor.locator('#build-index').click();
+  await visitor.locator('#picker-themes .chip', {hasText: 'Trending'}).click();
+  await visitor.locator('#use-preset').click({timeout: 45000});
+  await visitor.locator('#builder-apply').click();
   await visitorText('#weight-total', '100%');
   const count = Number((await visitor.locator('#asset-count').textContent()).split(' ')[0]);
   assert.ok(count >= 2 && count <= 5);

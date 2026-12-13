@@ -1,6 +1,6 @@
 // What the screens share: the index being built, the wallet's state on the server, and CoinGecko quotes.
 import type { Leg, Position, Quote, Quotes, View } from '@/lib/api'
-import { totalWeight } from '@/lib/index-ops'
+import { isIndexReady } from '@/shared/index-math'
 import { useAssetDetails, useQuotes, useView } from '@/lib/queries'
 import { useStore } from '@/lib/store'
 import { useWallet } from '@/lib/wallet'
@@ -61,7 +61,7 @@ export function orderIssue({
   time: number
 }) {
   if (legs.length < 2) return 'Add at least 2 assets'
-  if (totalWeight(legs) !== 10000 || legs.some((leg) => leg.weight < 1)) return 'Set weights to 100%'
+  if (!isIndexReady(legs)) return 'Set weights to 100%'
   const thin = legs.find((leg) => quotes[leg.id] && !quotes[leg.id].liquid)
   if (thin) return `${thin.symbol} is under $100K volume`
   if (!legs.every((leg) => readyQuote(quotes[leg.id], time))) return 'Waiting for CoinGecko prices'

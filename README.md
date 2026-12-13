@@ -27,6 +27,8 @@ A visitor without a wallet extension can use the demo wallet: a burner key kept 
 
 **[Install the APK](https://github.com/deltaforesight/long-tail-index/releases/latest/download/long-tail-index.apk)** (Android 7.0 or later, arm64). It trades on Devnet through the live server, and **Wallet → Get test funds** sends the test USDC and SOL for a first trade.
 
+**[Watch the demo](https://youtu.be/t74rQffvaGc)** (2 min 16 s): the app builds an index, connects through Mobile Wallet Adapter, and opens and settles a position on Devnet.
+
 | Build an index | Connect | Order | Settled |
 | --- | --- | --- | --- |
 | ![The index builder on Android](docs/screenshots/android-index.png) | ![The wallet verifying the app before it connects](docs/screenshots/android-wallet.png) | ![The order ticket on Android](docs/screenshots/android-order.png) | ![A settled position on Android](docs/screenshots/android-settled.png) |

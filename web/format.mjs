@@ -8,7 +8,8 @@ const short = new Intl.NumberFormat('en-US', {maximumFractionDigits: 2});
 // app, ignores them.
 const scales = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K'], [1, '']];
 function compactUsd(value) {
-  let at = Math.max(0, scales.findIndex(([size]) => value >= size));
+  let at = scales.findIndex(([size]) => value >= size);
+  if (at < 0) at = scales.length - 1;
   const scaled = () => Math.round(value / scales[at][0] * 10) / 10;
   if (scaled() >= 1000 && at > 0) at--;
   return '$' + scaled() + scales[at][1];

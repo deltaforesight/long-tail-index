@@ -6,7 +6,7 @@ Copy and previews for the guided builder. Use the [signed APK](https://github.co
 | ----------------- | ----------------------------------------------------- |
 | App name          | Long Tail Index                                       |
 | Package name      | `com.deltaforesight.longtailindex`                    |
-| Short description | Build and trade a custom index on Solana Devnet           |
+| Short description | Build and trade a custom index on Solana Devnet       |
 | Icon              | `icon-512.png`                                        |
 | Banner            | `banner-1200x600.png`                                 |
 | Previews          | `screenshot-1.png` to `screenshot-4.png`, 1080 × 1920 |

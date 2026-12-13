@@ -1,6 +1,7 @@
 // Drives the real page in Chrome against a local validator: an extension-style wallet opens,
 // closes and settles a custom index, then a fresh visitor tries the demo wallet and the faucet.
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { createMintToInstruction } from '@solana/spl-token';
 import { Keypair, PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
 import { chromium } from 'playwright-core';
@@ -75,6 +76,16 @@ try {
   await page.locator('#open').click();
   await page.locator('#wallet-options button', {hasText: 'Phantom'}).click();
   await waitText('#balance', '5 USDC');
+
+  // The Seeker preset loads its logos before the user applies it.
+  await page.route(/^https:\/\/(?:coin-images|assets)\.coingecko\.com\//, route =>
+    route.fulfill({path: fileURLToPath(new URL('../web/icon.png', import.meta.url)), contentType: 'image/png'}));
+  await page.locator('#build-index').click();
+  await page.getByRole('button', {name: 'Seeker', exact: true}).click();
+  await page.waitForFunction(() => document.querySelectorAll('#search-results .asset-mark img').length === 4);
+  await page.locator('#use-preset').click();
+  assert.equal(await page.locator('#builder-weight-list .asset-mark img').count(), 4);
+  await page.getByRole('button', {name: 'Cancel index editing'}).click();
 
   // Walk through creation, cancel the draft, then edit the active index.
   await page.locator('#build-index').click();

@@ -5,7 +5,7 @@ import { BackHandler, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Tex
 import { Sheet } from '@/components/screen'
 import { AssetMark, Attribution, Btn, Chip, Segmented, Txt } from '@/components/ui'
 import type { Asset, Leg } from '@/lib/api'
-import { useConfig, useSearch, useTheme } from '@/lib/queries'
+import { useAssetDetails, useConfig, useSearch, useTheme } from '@/lib/queries'
 import { remember, setLegs, useStore } from '@/lib/store'
 import { color, legColors } from '@/lib/theme'
 import { PRESET } from '@/shared/chain'
@@ -64,6 +64,7 @@ export default function PickerScreen() {
   const search = useSearch(searching ? query : '')
   const themed = useTheme(browseRemote ? theme : '')
   const preset = theme === SEEKER_THEME ? SEEKER_INDEX : PRESET
+  useAssetDetails(searching || browseRemote ? [] : preset.map((asset) => asset.id))
   const source = searching ? search : themed
   const list: Asset[] =
     searching || browseRemote ? (source.data ?? []) : preset.map((asset) => ({ ...asset, ...meta[asset.id] }))

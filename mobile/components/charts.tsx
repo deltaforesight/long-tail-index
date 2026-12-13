@@ -4,6 +4,7 @@ import { StyleSheet, View, type LayoutChangeEvent } from 'react-native'
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop, Text as SvgText } from 'react-native-svg'
 import { tick } from '@/lib/haptics'
 import { color } from '@/lib/theme'
+import { lossMove, profitMove } from '@/shared/chain'
 import { percent } from '@/shared/format'
 import { payoff, type SeriesPoint } from '@/shared/index-math'
 
@@ -246,10 +247,18 @@ export function PayoffChart({ long, leverage }: { long: boolean; leverage: numbe
   const [width, onLayout] = useWidth()
   const height = 116
   const pad = { top: 8, right: 4, bottom: 20, left: 4 }
-  const x = (move: number) => pad.left + ((move + 1) / 2) * (width - pad.left - pad.right)
-  const y = (value: number) => pad.top + ((1 - value) / 2) * (height - pad.top - pad.bottom)
-  const moves = [-1, -1 / leverage, 0, 1 / leverage, 1]
+  const span = Math.min(1, profitMove(leverage) * 1.15)
+  const moves = [
+    -span,
+    -(long ? lossMove(leverage) : profitMove(leverage)),
+    0,
+    long ? profitMove(leverage) : lossMove(leverage),
+    span,
+  ]
   const values = moves.map((move) => payoff(move, { long, leverage, margin: 1 }))
+  const cap = Math.max(...values)
+  const x = (move: number) => pad.left + ((move + span) / (2 * span)) * (width - pad.left - pad.right)
+  const y = (value: number) => pad.top + ((cap - value) / (cap + 1)) * (height - pad.top - pad.bottom)
   const xs = moves.map(x)
   const ys = values.map(y)
   const zero = y(0)
@@ -260,7 +269,6 @@ export function PayoffChart({ long, leverage }: { long: boolean; leverage: numbe
       indexes.map((i) => xs[i]),
       indexes.map((i) => ys[i]),
     ) + `L${round(xs[indexes[indexes.length - 1]])} ${round(zero)}L${round(xs[indexes[0]])} ${round(zero)}Z`
-  const cap = values[long ? 4 : 0]
   // Each cap is labelled in the corner the payoff line does not pass through.
   const left = { x: pad.left + 2, textAnchor: 'start' as const }
   const right = { x: width - pad.right - 2, textAnchor: 'end' as const }
@@ -302,19 +310,19 @@ export function PayoffChart({ long, leverage }: { long: boolean; leverage: numbe
             ? [1, 3].map((i) => <Circle key={i} cx={round(xs[i])} cy={round(ys[i])} r={2.6} fill={color.text} />)
             : null}
           <SvgText {...(long ? left : right)} y={round(y(cap)) + 13} fill={color.mint} fontSize={11}>
-            Profit cap +90%
+            Profit cap
           </SvgText>
           <SvgText {...(long ? right : left)} y={round(y(-1)) - 5} fill={color.rose} fontSize={11}>
             Loss cap −100%
           </SvgText>
           <SvgText x={pad.left} y={height - 5} fill={color.faint} fontSize={11}>
-            −100%
+            {`−${(span * 100).toFixed(0)}%`}
           </SvgText>
           <SvgText x={round(x(0))} y={height - 5} fill={color.faint} fontSize={11} textAnchor="middle">
             Index move
           </SvgText>
           <SvgText x={width - pad.right} y={height - 5} fill={color.faint} fontSize={11} textAnchor="end">
-            +100%
+            {`+${(span * 100).toFixed(0)}%`}
           </SvgText>
         </Svg>
       ) : null}

@@ -2,14 +2,14 @@
   "expo": {
     "name": "Long Tail Index",
     "slug": "long-tail-index",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "longtail",
     "userInterfaceStyle": "dark",
     "android": {
       "package": "com.deltaforesight.longtailindex",
-      "versionCode": 1,
+      "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#b79cff",

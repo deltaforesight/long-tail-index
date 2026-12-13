@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { Clock, FailedTransactionMetadata, LiteSVM } from 'litesvm';
 import { Keypair, PublicKey, Transaction } from '@solana/web3.js';
 import { AccountLayout, MintLayout, MINT_SIZE, TOKEN_PROGRAM_ID, createMintToInstruction } from '@solana/spl-token';
-import { activateIx, advanceIx, ata, claimKey, claimRewardsIx, closeIx, distributeIx, distributionKey, ensureAta, fixedUnits,
+import { activateIx, advanceIx, ata, claimKey, claimRewardsIx, closeIx, firstExitRound, MAJORS_INDEX, MIN_HOLD_SECONDS, distributeIx, distributionKey, ensureAta, fixedUnits,
   initializeIx, openIx, payIx, poolKey, positionKey, PRESET, publishIx, quoteKeys, rawPrice, readClaim, readPool,
   readPosition, refundIx, rewardKey, settleIx, settlePnl, stakeIx, USDC } from '../chain.mjs';
 
@@ -80,11 +80,11 @@ function chain() {
     return position;
   }
   // `usd` is one price for every asset, or a price per CoinGecko ID.
-  async function publish(round, usd, exclude = new Set(), illiquid = new Set()) {
-    setTime(round + 5);
-    for (const asset of PRESET) {
+  async function publish(round, usd, exclude = new Set(), illiquid = new Set(), assets = PRESET, offsets = {}) {
+    setTime(round + Math.max(5, ...Object.values(offsets)));
+    for (const asset of assets) {
       if (!exclude.has(asset.id)) run(oracle,[await publishIx(program,pool,oracle.publicKey,asset.id,
-        round,rawPrice(usd[asset.id] ?? usd),round + 1,!illiquid.has(asset.id))]);
+        round,rawPrice(usd[asset.id] ?? usd),round + (offsets[asset.id] ?? 1),!illiquid.has(asset.id))]);
     }
   }
   const quotes = (position, round) => quoteKeys(program,pool,read(position).assets,round);
@@ -218,4 +218,67 @@ test('the browser estimate equals the settled amount for each side, leverage and
       if (expected < 0n) assert.equal(c.balance(user),amount(300) + expected);
     }
   }
+});
+
+
+test('1,000× uses a versioned order, reserves the expanded payout and holds for 15 minutes', async () => {
+  const c = chain();
+  const user = c.trader();
+  const margin = 10;
+  assert.throws(() => c.open(user, margin, true, 2n, PRESET, 1000), /Above 10×/);
+  const position = c.open(user, margin, true, 1n, MAJORS_INDEX, 1000);
+  assert.throws(() => c.open(user, margin, true, 3n, MAJORS_INDEX, 1000), /custom program error: 0x8/);
+  const entryRound = c.read(position).openRound;
+  await c.publish(entryRound, 100, new Set(), new Set(), MAJORS_INDEX);
+  c.run(c.authority, [activateIx(c.program, c.pool, position, await c.quotes(position, entryRound))]);
+  const opened = c.read(position);
+  assert.equal(opened.leverage, 1000);
+  assert.equal(c.info().commitment, amount(900));
+  c.run(user, [closeIx(c.program, c.pool, user.publicKey, position)]);
+  const exit = c.read(position).closeRound;
+  assert.equal(exit, firstExitRound(opened.activatedAt, interval, opened.activatedAt));
+  assert.ok(exit >= opened.activatedAt + MIN_HOLD_SECONDS);
+  const check = async round => settleIx(c.program, c.pool, c.authority.publicKey, position, user.publicKey, c.info().tail,
+    await c.quotes(position, round), true);
+  c.run(c.authority, [await check(entryRound + interval)], true);
+  for (let round = entryRound + interval; round < exit; round += interval) {
+    await c.publish(round, 100, new Set(), new Set(), MAJORS_INDEX);
+    c.run(c.authority, [await check(round)]);
+  }
+  await c.publish(exit, 101, new Set(), new Set(), MAJORS_INDEX);
+  c.run(c.authority, [settleIx(c.program, c.pool, c.authority.publicKey, position, user.publicKey, 0n,
+    await c.quotes(position, exit))]);
+  const settled = c.read(position);
+  assert.equal(settled.status, 3);
+  assert.equal(settled.profit, amount(90));
+  assert.equal(settlePnl(settled), amount(90));
+  assert.equal(c.claim(0n).remaining, amount(90));
+  assert.equal(c.info().commitment, 0n);
+  assert.equal(c.info().owed, amount(90));
+});
+
+test('a complete liquidation mark precedes voluntary exit, and incomplete or unsynchronized marks are not prices', async () => {
+  const c = chain(), user = c.trader();
+  const position = c.open(user, 1, true, 1n, MAJORS_INDEX, 1000);
+  const entry = c.read(position).openRound;
+  await c.publish(entry, 100, new Set(), new Set(), MAJORS_INDEX);
+  c.run(c.authority, [activateIx(c.program, c.pool, position, await c.quotes(position, entry))]);
+  c.run(user, [closeIx(c.program, c.pool, user.publicKey, position)]);
+  const first = entry + interval, second = first + interval;
+  const mark = async round => settleIx(c.program, c.pool, c.authority.publicKey, position, user.publicKey, 0n,
+    await c.quotes(position, round), true);
+  await c.publish(first, 99.94, new Set(), new Set(), MAJORS_INDEX, {ethereum: 17});
+  c.run(c.authority, [await mark(first)], true);
+  await c.publish(second, 99.94, new Set(), new Set(), MAJORS_INDEX);
+  c.run(c.authority, [await mark(second)], true);
+  c.run(c.authority, [await mark(first)]);
+  assert.equal(c.read(position).markedRound, first);
+  c.run(c.authority, [await mark(second)]);
+  const result = c.read(position);
+  assert.equal(result.status, 5);
+  assert.equal(result.closeRound, second);
+  assert.equal(result.returned, 0n);
+  assert.equal(c.balance(c.pool), amount(1));
+  assert.equal(c.info().commitment, 0n);
+  c.run(c.authority, [await mark(second)], true);
 });

@@ -125,10 +125,8 @@
           </div>
           <fieldset class="leverage-control">
             <legend>Leverage</legend>
-            <div class="segmented leverage-options">
-              <label><input type="radio" name="leverage" value="1" checked><span>1×</span></label>
-              <label><input type="radio" name="leverage" value="2"><span>2×</span></label>
-            </div>
+            <div class="segmented leverage-options" id="leverage-options"></div>
+            <p class="field-note">Above 10×, use a basket of BTC, ETH and SOL.</p>
           </fieldset>
 
           <div class="risk" aria-labelledby="risk-title">
@@ -136,8 +134,9 @@
             <div class="payoff" id="payoff" role="img" aria-label="Profit and loss by index move"></div>
             <dl class="order-values">
               <div><dt>Position size</dt><dd id="size">10 USDC</dd></div>
-              <div><dt>Max loss</dt><dd class="negative"><span id="max-loss">−10 USDC</span><small id="max-loss-at">if the index falls 100%</small></dd></div>
+              <div><dt id="max-loss-label">Max loss</dt><dd class="negative"><span id="max-loss">−10 USDC</span><small id="max-loss-at">if the index falls 100%</small></dd></div>
               <div><dt>Max profit</dt><dd class="positive"><span id="max-profit">+9 USDC</span><small id="max-profit-at">if the index rises 100%</small></dd></div>
+              <div><dt>Minimum hold</dt><dd>15 minutes<small>Close can be queued as soon as the position opens</small></dd></div>
               <div><dt>Entry price</dt><dd><span id="entry-round">Next round</span><small>CoinGecko, same for every trader</small></dd></div>
               <div><dt>Profit payout</dt><dd><span id="payout-state">—</span><small id="payout-note">Paid from pool cash, first in, first out</small></dd></div>
             </dl>

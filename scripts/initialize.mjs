@@ -8,7 +8,7 @@ if (!payer.publicKey.equals(authority)) throw Error('AUTHORITY_KEYPAIR does not 
 const pool = poolKey(program, authority);
 const mint = rewardKey(program, pool);
 const distribution = distributionKey(program, pool);
-const interval = Number(process.env.ROUND_SECONDS || 300);
+const interval = Number(process.env.ROUND_SECONDS || 120);
 const info = await connection.getAccountInfo(pool);
 if (info) {
   const settings = readPool(info.data);

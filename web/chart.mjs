@@ -1,3 +1,4 @@
+import { lossMove, profitMove } from '../chain.mjs';
 // Small SVG charts drawn with DOM calls only, so the page keeps a strict content-security policy.
 import { payoff } from '../index-math.mjs';
 import { percent } from './format.mjs';
@@ -128,10 +129,14 @@ export function sparkline(values, positive) {
 export function payoffChart(host, { long, leverage }) {
   const width = Math.max(240, host.clientWidth), height = 112;
   const pad = { top: 8, right: 4, bottom: 20, left: 4 };
-  const x = move => pad.left + (move + 1) / 2 * (width - pad.left - pad.right);
-  const y = value => pad.top + (1 - value) / 2 * (height - pad.top - pad.bottom);
-  const moves = [-1, -1 / leverage, 0, 1 / leverage, 1];
-  const values = moves.map(move => payoff(move, { long, leverage, margin: 1 }));
+  const span = Math.min(1, profitMove(leverage) * 1.15);
+  const raw = [-span, -(long ? lossMove(leverage) : profitMove(leverage)), 0,
+    long ? profitMove(leverage) : lossMove(leverage), span];
+  const values = raw.map(move => payoff(move, { long, leverage, margin: 1 }));
+  const cap = Math.max(...values);
+  const x = move => pad.left + (move + span) / (2 * span) * (width - pad.left - pad.right);
+  const y = value => pad.top + (cap - value) / (cap + 1) * (height - pad.top - pad.bottom);
+  const moves = raw;
   const xs = moves.map(x), ys = values.map(y);
   const zero = y(0), middle = x(0);
   const gain = long ? [2, 3, 4] : [0, 1, 2];
@@ -151,11 +156,11 @@ export function payoffChart(host, { long, leverage }) {
     svg('line', { x1: round(middle), x2: round(middle), y1: pad.top, y2: height - pad.bottom, class: 'grid' }),
     svg('path', { d: path(xs, ys), class: 'payoff-line' }),
     ...[1, 3].map(i => svg('circle', { cx: round(xs[i]), cy: round(ys[i]), r: leverage > 1 ? 2.6 : 0, class: 'payoff-knee' })),
-    text('Profit cap +90%', { ...(long ? left : right), y: round(y(values[long ? 4 : 0])) + 12, class: 'axis gain-label' }),
+    text('Profit cap', { ...(long ? left : right), y: round(y(values[long ? 4 : 0])) + 12, class: 'axis gain-label' }),
     text('Loss cap −100%', { ...(long ? right : left), y: round(y(-1)) - 5, class: 'axis loss-label' }),
-    text('−100%', { x: pad.left, y: height - 5, class: 'axis' }),
+    text('−' + (span * 100).toFixed(0) + '%', { x: pad.left, y: height - 5, class: 'axis' }),
     text('Index move', { x: round(middle), y: height - 5, class: 'axis', 'text-anchor': 'middle' }),
-    text('+100%', { x: width - pad.right, y: height - 5, class: 'axis', 'text-anchor': 'end' }),
+    text('+' + (span * 100).toFixed(0) + '%', { x: width - pad.right, y: height - 5, class: 'axis', 'text-anchor': 'end' }),
   ]);
   host.replaceChildren(root);
 }

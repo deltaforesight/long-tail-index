@@ -28,13 +28,15 @@ export type History = [number, number][]
 // What Solana mainnet says about the wallet as a Seeker owner. `name` is its primary .skr name.
 export type Seeker = { genesis: boolean; name: string | null }
 export type Claim = { sequence: string; remaining: string; paid: string; ahead: string | null }
-// Status: 0 opening, 1 open, 2 closing, 3 settled, 4 refunded. Amounts are integer strings in USDC base units.
+// Status: 0 opening, 1 open, 2 closing, 3 settled, 4 refunded, 5 liquidated. Amounts are integer strings in USDC base units.
 export type Position = {
   key: string
   status: number
   nonce: string
   openRound: number
   closeRound: number
+  activatedAt?: number
+  extended?: boolean
   margin: string
   leverage: number
   long: boolean

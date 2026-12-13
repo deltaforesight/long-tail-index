@@ -13,7 +13,7 @@ import { useConfig } from '@/lib/queries'
 import { useStore } from '@/lib/store'
 import { color, legColors, toneColor } from '@/lib/theme'
 import { useConnect, useTransact } from '@/lib/transact'
-import { PRICE_UNIT, closeIx, nextRound, quoteDeadline } from '@/shared/chain'
+import { PRICE_UNIT, closeIx, firstExitRound, quoteDeadline } from '@/shared/chain'
 import {
   clock,
   countdown,
@@ -28,8 +28,8 @@ import {
   usdc,
 } from '@/shared/format'
 
-const stages = ['Opening', 'Open', 'Closing', 'Settled', 'Refunded']
-const stageColors = [color.amber, color.mint, color.amber, color.muted, color.faint]
+const stages = ['Opening', 'Open', 'Close queued', 'Settled', 'Refunded', 'Liquidated']
+const stageColors = [color.amber, color.mint, color.amber, color.muted, color.faint, color.rose]
 
 function Timer({ until, before, after }: { until: number; before: string; after: string }) {
   const time = useNow()
@@ -181,7 +181,7 @@ function PositionCard({
       </Txt>
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <Metric label="Collateral" value={usdc(position.margin)} />
-        {position.status === 3 ? (
+        {position.status === 3 || position.status === 5 ? (
           <Metric
             label="Realized PnL"
             value={headlineUsdc(result)}
@@ -213,7 +213,7 @@ function PositionCard({
               before="Entry locks in "
               after={
                 now() > quoteDeadline(position.openRound, interval)
-                  ? 'No complete price set: refunding'
+                  ? 'Waiting for collateral refund'
                   : 'Publishing CoinGecko prices'
               }
             />
@@ -222,15 +222,15 @@ function PositionCard({
           ) : (
             <Txt size={12} color={color.muted}>
               {position.status === 1
-                ? 'Since ' + clock(position.openRound)
-                : position.status === 3
+                ? 'Next eligible exit ' + clock(firstExitRound(now(), interval, position.activatedAt))
+                : position.status === 3 || position.status === 5
                   ? 'Exit round ' + clock(position.closeRound)
                   : 'A price was missing or under $100K volume'}
             </Txt>
           )}
         </View>
         {position.status === 1 ? (
-          <Btn kind="outline" small title="Close" onPress={onClose} disabled={busy} testID="close-position" />
+          <Btn kind="outline" small title="Queue close" onPress={onClose} disabled={busy} testID="close-position" />
         ) : null}
       </View>
       <Pressable
@@ -248,7 +248,7 @@ function PositionCard({
       {open ? (
         <View style={{ gap: 14 }}>
           <Legs position={position} quotes={quotes} symbolOf={symbolOf} />
-          {position.status === 3 ? <Settlement position={position} /> : null}
+          {position.status === 3 || position.status === 5 ? <Settlement position={position} /> : null}
           {link ? (
             <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(link)}>
               <Txt size={13} weight="600" color={color.violet}>
@@ -279,13 +279,14 @@ export default function PositionsScreen() {
       (owner) => [
         closeIx(new PublicKey(config.program), new PublicKey(config.pool), owner, new PublicKey(position.key)),
       ],
-      () => 'Close requested: exit locks at ' + clock(nextRound(now(), interval)),
+      () => 'Close requested: exit locks at ' + clock(firstExitRound(now(), interval, position.activatedAt)),
     )
     if (!signature) return
     void notifyAtRound(
       interval,
-      `${position.long ? 'Long' : 'Short'} ${position.leverage}× exit prices locked`,
-      `${position.assets.map((id) => meta[id]?.symbol ?? id).join(' · ')}: tap to see the result.`,
+      `${position.long ? 'Long' : 'Short'} ${position.leverage}× exit round`,
+      `${position.assets.map((id) => meta[id]?.symbol ?? id).join(' · ')}: open Positions to check settlement.`,
+      firstExitRound(now(), interval, position.activatedAt),
     )
   }
 

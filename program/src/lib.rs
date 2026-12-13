@@ -28,6 +28,11 @@ const CLAIM_SIZE: usize = 121;
 const STAKE_SIZE: usize = 97;
 const UNSET: u64 = u64::MAX;
 const MAX_EXPOSURE: u64 = 1_000_000_000;
+const MIN_HOLD_SECONDS: i64 = 900;
+const MAX_LEVERAGE: u16 = 1000;
+const STANDARD_LEVERAGE: u16 = 10;
+const HIGH_LEVERAGE_QUOTE_SKEW: i64 = 15;
+const EXTENDED_POSITION: u8 = 0x80;
 const CASH_BUFFER: u64 = 1_000_000;
 const REWARD_SCALE: u128 = 1_000_000_000_000;
 type Coin = [u8; 64];
@@ -68,6 +73,21 @@ struct Position {
     profit: u64,
     claim: u64,
     reward: u64,
+    // Stored in the original account padding. Existing accounts decode as version 1.
+    leverage_high: u8,
+    activated_at: i64,
+    marked_round: i64,
+}
+
+impl Position {
+    fn extended(&self) -> bool { self.leverage_high & EXTENDED_POSITION != 0 }
+    fn leverage(&self) -> u16 {
+        u16::from(self.leverage) | (u16::from(self.leverage_high & !EXTENDED_POSITION) << 8)
+    }
+    fn monitored(&self) -> bool { self.leverage() > STANDARD_LEVERAGE }
+    fn max_profit(&self) -> u64 {
+        max_profit(self.margin, if self.extended() { self.leverage() } else { 1 })
+    }
 }
 
 #[derive(BorshSerialize, BorshDeserialize)]
@@ -117,6 +137,8 @@ enum Instruction {
     Unstake { amount: u64 },
     Distribute,
     ClaimRewards,
+    OpenLeveraged { nonce: u64, margin: u64, leverage: u16, long: bool, count: u8, assets: [Coin; 5], weights: [u16; 5] },
+    CheckMark,
 }
 
 fn require(condition: bool, code: u32) -> ProgramResult {
@@ -193,7 +215,14 @@ fn valid_coin(coin: &Coin) -> bool {
         && coin[..end].iter().all(|x| x.is_ascii_lowercase() || x.is_ascii_digit() || b"-_.".contains(x))
 }
 
-fn max_profit(margin: u64) -> u64 { margin * 9 / 10 }
+fn max_profit(margin: u64, leverage: u16) -> u64 {
+    margin.max(margin * u64::from(leverage) / 10) * 9 / 10
+}
+
+fn eligible_for_high_leverage(coin: &Coin) -> bool {
+    [b"bitcoin".as_slice(), b"ethereum", b"solana"]
+        .iter().any(|id| coin.starts_with(id) && coin[id.len()] == 0)
+}
 
 fn initialize(program: &Pubkey, accounts: &[AccountInfo], interval: u16) -> ProgramResult {
     let [authority, oracle, usdc, pool, reward, token, system, ..] = accounts else {
@@ -213,23 +242,24 @@ fn initialize(program: &Pubkey, accounts: &[AccountInfo], interval: u16) -> Prog
 
 #[allow(clippy::too_many_arguments)]
 fn open(
-    program: &Pubkey, accounts: &[AccountInfo], nonce: u64, margin: u64, leverage: u8,
+    program: &Pubkey, accounts: &[AccountInfo], nonce: u64, margin: u64, leverage: u16,
     long: bool, count: u8, assets: [Coin; 5], weights: [u16; 5],
 ) -> ProgramResult {
     let [user, pool_ai, position, source, escrow, vault, token, system, ..] = accounts else {
         return Err(ProgramError::NotEnoughAccountKeys);
     };
     let mut pool: Pool = load(pool_ai, program, POOL_SIZE, 1)?;
-    require(user.is_signer && (2..=5).contains(&count) && (1..=2).contains(&leverage), 7)?;
+    require(user.is_signer && (2..=5).contains(&count) && (1..=MAX_LEVERAGE).contains(&leverage), 7)?;
     require((1_000_000..=100_000_000).contains(&margin), 7)?;
     let selected = usize::from(count);
     require(weights[..selected].iter().all(|w| *w > 0)
         && weights[..selected].iter().map(|w| u32::from(*w)).sum::<u32>() == 10_000, 7)?;
     for (index, asset) in assets.iter().take(selected).enumerate() {
         require(valid_coin(asset) && !assets[..index].contains(asset), 7)?;
+        require(leverage <= STANDARD_LEVERAGE || eligible_for_high_leverage(asset), 15)?;
     }
     let cash = token_account(vault, pool_ai.key, &USDC)?.amount;
-    let committed = pool.commitment.checked_add(max_profit(margin)).ok_or(ProgramError::ArithmeticOverflow)?;
+    let committed = pool.commitment.checked_add(max_profit(margin, leverage)).ok_or(ProgramError::ArithmeticOverflow)?;
     require(pool.owed.saturating_add(committed).saturating_sub(cash) <= MAX_EXPOSURE, 8)?;
     token_account(source, user.key, &USDC)?;
     token_account(escrow, position.key, &USDC)?;
@@ -241,8 +271,9 @@ fn open(
     save(position, &Position {
         tag: 2, status: 0, owner: *user.key, pool: *pool_ai.key, nonce,
         open_round: next_round(Clock::get()?.unix_timestamp, pool.interval),
-        close_round: 0, margin, leverage, long, count, assets, weights, entry: [0; 5],
+        close_round: 0, margin, leverage: leverage as u8, long, count, assets, weights, entry: [0; 5],
         exit: [0; 5], returned: 0, profit: 0, claim: UNSET, reward: 0,
+        leverage_high: EXTENDED_POSITION | (leverage >> 8) as u8, activated_at: 0, marked_round: 0,
     })
 }
 
@@ -262,6 +293,8 @@ fn prices(program: &Pubkey, p: &Position, round: i64, quotes: &[AccountInfo], en
     require(quotes.len() == usize::from(p.count), 5)?;
     let mut result = [0; 5];
     let mut complete = true;
+    let mut earliest = i64::MAX;
+    let mut latest = i64::MIN;
     for (index, account) in quotes.iter().enumerate() {
         let coin = &p.assets[index];
         let (address, _) = Pubkey::find_program_address(&[b"price", p.pool.as_ref(), hash(coin).as_ref(), &round.to_le_bytes()], program);
@@ -272,10 +305,12 @@ fn prices(program: &Pubkey, p: &Position, round: i64, quotes: &[AccountInfo], en
             let quote: Price = load(account, program, PRICE_SIZE, 5)?;
             require(quote.pool == p.pool && quote.coin == *coin && quote.round == round, 5)?;
             complete &= !entry || quote.liquid;
+            earliest = earliest.min(quote.updated);
+            latest = latest.max(quote.updated);
             result[index] = quote.value;
         }
     }
-    Ok(complete.then_some(result))
+    Ok((complete && (!p.monitored() || latest - earliest <= HIGH_LEVERAGE_QUOTE_SKEW)).then_some(result))
 }
 
 fn activate(program: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
@@ -284,6 +319,10 @@ fn activate(program: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
     require(p.pool == *pool_ai.key && p.status == 0, 9)?;
     p.entry = prices(program, &p, p.open_round, quotes, true)?.ok_or(ProgramError::Custom(5))?;
     p.status = 1;
+    if p.extended() {
+        p.activated_at = Clock::get()?.unix_timestamp;
+        p.marked_round = p.open_round;
+    }
     save(position, &p)
 }
 
@@ -292,7 +331,9 @@ fn close(program: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
     let pool: Pool = load(pool_ai, program, POOL_SIZE, 1)?;
     let mut p: Position = load(position, program, POSITION_SIZE, 2)?;
     require(p.pool == *pool_ai.key && p.owner == *user.key && user.is_signer && p.status == 1, 9)?;
-    p.close_round = next_round(Clock::get()?.unix_timestamp, pool.interval);
+    let now = Clock::get()?.unix_timestamp;
+    let ready_at = if p.extended() { p.activated_at + MIN_HOLD_SECONDS } else { now };
+    p.close_round = next_round(now.max(ready_at - 1), pool.interval);
     p.status = 2;
     save(position, &p)
 }
@@ -303,11 +344,15 @@ fn advance(program: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
     let mut p: Position = load(position, program, POSITION_SIZE, 2)?;
     require(p.pool == *pool_ai.key && p.status == 2 && Clock::get()?.unix_timestamp > deadline(p.close_round, pool.interval), 9)?;
     require(prices(program, &p, p.close_round, quotes, false)?.is_none(), 5)?;
+    if p.monitored() {
+        require(p.marked_round + i64::from(pool.interval) == p.close_round, 16)?;
+        p.marked_round = p.close_round;
+    }
     p.close_round += i64::from(pool.interval);
     save(position, &p)
 }
 
-fn pnl(p: &Position, exit: &[u64; 5]) -> i128 {
+fn raw_pnl(p: &Position, exit: &[u64; 5]) -> i128 {
     let mut weighted_return = 0;
     for (i, exit_price) in exit.iter().enumerate().take(usize::from(p.count)) {
         let entry = i128::from(p.entry[i]);
@@ -317,9 +362,17 @@ fn pnl(p: &Position, exit: &[u64; 5]) -> i128 {
     let direction = if p.long { 1 } else { -1 };
     let scale = 10_000_000_000_000;
     let bounded_return = weighted_return.clamp(-scale, scale);
-    let raw = margin * i128::from(p.leverage) * direction * bounded_return / scale;
-    let bounded = raw.clamp(-margin, margin);
-    if bounded > 0 { bounded * 9 / 10 } else { bounded }
+    margin * i128::from(p.leverage()) * direction * bounded_return / scale
+}
+
+fn liquidation(p: &Position, raw: i128) -> bool {
+    p.monitored() && raw * 2 <= -i128::from(p.margin)
+}
+
+fn pnl(p: &Position, raw: i128) -> i128 {
+    if raw > 0 { (raw * 9 / 10).min(i128::from(p.max_profit())) }
+    else if liquidation(p, raw) { -i128::from(p.margin) }
+    else { raw.max(-i128::from(p.margin)) }
 }
 
 fn return_margin<'a>(
@@ -337,19 +390,42 @@ fn return_margin<'a>(
     move_tokens(escrow, vault, position, token, loss, &[seeds])
 }
 
-fn settle(program: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
+fn settle(program: &Pubkey, accounts: &[AccountInfo], mark: bool) -> ProgramResult {
     let [payer, pool_ai, position, escrow, destination, vault, token, claim, reward, rewards_to, system, quotes @ ..] = accounts else {
         return Err(ProgramError::NotEnoughAccountKeys);
     };
     let mut pool: Pool = load(pool_ai, program, POOL_SIZE, 1)?;
     let mut p: Position = load(position, program, POSITION_SIZE, 2)?;
-    require(p.pool == *pool_ai.key && p.status == 2, 9)?;
-    p.exit = prices(program, &p, p.close_round, quotes, false)?.ok_or(ProgramError::Custom(5))?;
-    let change = pnl(&p, &p.exit);
+    require(p.pool == *pool_ai.key, 9)?;
+    let next_mark = p.marked_round + i64::from(pool.interval);
+    let round = if mark {
+        require(p.monitored() && (p.status == 1 || (p.status == 2 && next_mark < p.close_round)), 9)?;
+        next_mark
+    } else {
+        require(p.status == 2, 9)?;
+        require(!p.monitored() || next_mark == p.close_round, 16)?;
+        p.close_round
+    };
+    let observation = prices(program, &p, round, quotes, false)?;
+    if mark {
+        p.marked_round = round;
+        if let Some(exit) = observation {
+            if !liquidation(&p, raw_pnl(&p, &exit)) {
+                return save(position, &p);
+            }
+        } else {
+            require(Clock::get()?.unix_timestamp > deadline(round, pool.interval), 5)?;
+            return save(position, &p);
+        }
+        p.close_round = round;
+    }
+    p.exit = observation.ok_or(ProgramError::Custom(5))?;
+    let raw = raw_pnl(&p, &p.exit);
+    let change = pnl(&p, raw);
     let loss = change.min(0).unsigned_abs() as u64;
     p.profit = change.max(0) as u64;
     p.returned = p.margin - loss;
-    p.status = 3;
+    p.status = if liquidation(&p, raw) { 5 } else { 3 };
     if p.profit > 0 {
         let sequence = pool.tail;
         create(program, payer, claim, system, &[b"claim", pool_ai.key.as_ref(), &sequence.to_le_bytes()], CLAIM_SIZE, program)?;
@@ -377,7 +453,7 @@ fn settle(program: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
         )?;
     }
     return_margin(program, position, &p, escrow, destination, vault, token, loss)?;
-    pool.commitment = pool.commitment.checked_sub(max_profit(p.margin)).ok_or(ProgramError::ArithmeticOverflow)?;
+    pool.commitment = pool.commitment.checked_sub(p.max_profit()).ok_or(ProgramError::ArithmeticOverflow)?;
     save(pool_ai, &pool)?;
     save(position, &p)
 }
@@ -393,7 +469,7 @@ fn refund(program: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
     p.status = 4;
     p.returned = p.margin;
     return_margin(program, position, &p, escrow, destination, vault, token, 0)?;
-    pool.commitment = pool.commitment.checked_sub(max_profit(p.margin)).ok_or(ProgramError::ArithmeticOverflow)?;
+    pool.commitment = pool.commitment.checked_sub(p.max_profit()).ok_or(ProgramError::ArithmeticOverflow)?;
     save(pool_ai, &pool)?;
     save(position, &p)
 }
@@ -505,11 +581,17 @@ pub fn process(program: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Progr
     match instruction {
         Instruction::Initialize { interval } => initialize(program, accounts, interval),
         Instruction::Open { nonce, margin, leverage, long, count, assets, weights } =>
+            {
+                require((1..=2).contains(&leverage), 7)?;
+                open(program, accounts, nonce, margin, u16::from(leverage), long, count, assets, weights)
+            }
+        Instruction::OpenLeveraged { nonce, margin, leverage, long, count, assets, weights } =>
             open(program, accounts, nonce, margin, leverage, long, count, assets, weights),
         Instruction::Publish { coin, round, price, updated, liquid } => publish(program, accounts, coin, round, price, updated, liquid),
         Instruction::Activate => activate(program, accounts),
         Instruction::Close => close(program, accounts),
-        Instruction::Settle => settle(program, accounts),
+        Instruction::Settle => settle(program, accounts, false),
+        Instruction::CheckMark => settle(program, accounts, true),
         Instruction::Pay => pay(program, accounts),
         Instruction::Refund => refund(program, accounts),
         Instruction::AdvanceClose => advance(program, accounts),

@@ -139,8 +139,9 @@ try {
     const feedback = await page.locator('#toasts').textContent();
     throw new Error(`Collateral was not locked. ${feedback || 'No message on the page.'}`, {cause: error});
   }
-  await page.getByRole('button', {name: 'Close', exact: true}).waitFor({timeout: roundMs * 2 + 45000});
+  await page.getByRole('button', {name: 'Queue close', exact: true}).waitFor({timeout: roundMs * 2 + 45000});
   const entry = (await getView()).positions[0];
+  assert.ok(entry.activatedAt >= entry.openRound);
   assert.equal(entry.status, 1);
   assert.equal(entry.long, false);
   assert.equal(entry.leverage, 2);
@@ -155,8 +156,11 @@ try {
   await page.locator('#builder-apply').click();
   await waitText('#asset-count', '2 assets');
   assert.deepEqual((await getView()).positions[0].weights, entry.weights);
-  await page.getByRole('button', {name: 'Close', exact: true}).click();
-  await page.locator('.status-badge', {hasText: 'Settled'}).waitFor({timeout: roundMs * 4 + 45000});
+  await page.getByRole('button', {name: 'Queue close', exact: true}).click();
+  await page.locator('.status-badge', {hasText: 'Close queued'}).waitFor();
+  const queued = (await getView()).positions[0];
+  assert.ok(queued.closeRound >= entry.activatedAt + 900);
+  await page.locator('.status-badge', {hasText: 'Settled'}).waitFor({timeout: 900000 + roundMs * 4 + 45000});
   const settled = await getView();
   const position = settled.positions[0];
   assert.equal(position.status, 3);

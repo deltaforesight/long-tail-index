@@ -8,7 +8,7 @@ import type { Asset, Leg } from '@/lib/api'
 import { useAssetDetails, useConfig, useSearch, useTheme } from '@/lib/queries'
 import { remember, setLegs, useStore } from '@/lib/store'
 import { color, legColors } from '@/lib/theme'
-import { PRESET } from '@/shared/chain'
+import { MAJORS_INDEX, PRESET } from '@/shared/chain'
 import { number } from '@/shared/format'
 import {
   equalIndexWeights,
@@ -21,6 +21,7 @@ import {
 } from '@/shared/index-math'
 
 const SEEKER_THEME = 'seeker-index'
+const MAJORS_THEME = 'majors-index'
 const toInputs = (legs: Leg[]) => Object.fromEntries(legs.map((leg) => [leg.id, String(leg.weight / 100)]))
 const equalAllocation = (legs: Leg[]) => equalIndexWeights(legs).every((leg, i) => leg.weight === legs[i].weight)
 
@@ -60,10 +61,10 @@ export default function PickerScreen() {
   )
 
   const searching = text.trim().length >= 2
-  const browseRemote = !searching && Boolean(theme) && theme !== SEEKER_THEME
+  const browseRemote = !searching && Boolean(theme) && theme !== SEEKER_THEME && theme !== MAJORS_THEME
   const search = useSearch(searching ? query : '')
   const themed = useTheme(browseRemote ? theme : '')
-  const preset = theme === SEEKER_THEME ? SEEKER_INDEX : PRESET
+  const preset = theme === SEEKER_THEME ? SEEKER_INDEX : theme === MAJORS_THEME ? MAJORS_INDEX : PRESET
   useAssetDetails(searching || browseRemote ? [] : preset.map((asset) => asset.id))
   const source = searching ? search : themed
   const list: Asset[] =
@@ -259,21 +260,24 @@ export default function PickerScreen() {
           testID="builder-search"
         />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-          {[{ id: '', label: 'Example' }, { id: SEEKER_THEME, label: 'Seeker' }, ...(config?.themes ?? [])].map(
-            (item) => (
-              <Chip
-                key={item.id || 'example'}
-                label={item.label}
-                selected={!searching && theme === item.id}
-                onPress={() => {
-                  setText('')
-                  setQuery('')
-                  setTheme(item.id)
-                }}
-                testID={`picker-theme-${item.id || 'example'}`}
-              />
-            ),
-          )}
+          {[
+            { id: '', label: 'Example' },
+            { id: SEEKER_THEME, label: 'Seeker' },
+            { id: MAJORS_THEME, label: 'BTC + ETH' },
+            ...(config?.themes ?? []),
+          ].map((item) => (
+            <Chip
+              key={item.id || 'example'}
+              label={item.label}
+              selected={!searching && theme === item.id}
+              onPress={() => {
+                setText('')
+                setQuery('')
+                setTheme(item.id)
+              }}
+              testID={`picker-theme-${item.id || 'example'}`}
+            />
+          ))}
         </ScrollView>
         {!searching && !message && isIndexReady(suggested) ? (
           <Btn

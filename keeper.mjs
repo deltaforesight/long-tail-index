@@ -1,5 +1,5 @@
 import { activateIx, advanceIx, ata, distributeIx, ensureAta, payIx, publishIx, quoteDeadline,
-  quoteKeys, rawPrice, readClaim, readPool, readPosition, readQuote, refundIx, rewardKey, settleIx,
+  quoteKeys, rawPrice, readClaim, readPool, readPosition, readQuote, refundIx, rewardKey, settleIx, STANDARD_LEVERAGE, HIGH_LEVERAGE_QUOTE_SKEW,
   claimKey, SIZE, CASH_BUFFER } from './chain.mjs';
 import { AccountLayout } from '@solana/spl-token';
 import { sendFrom } from './runtime.mjs';
@@ -30,8 +30,14 @@ export function makeKeeper({ connection, program, pool, payer, market, log = con
     const current = Math.floor(Date.now() / 1000);
     let settings = readPool((await connection.getAccountInfo(pool)).data);
     const orders = (await fetchPositions(connection, program, pool))
-      .filter(order => order.status === 0 || order.status === 2)
-      .map(order => ({ ...order, round: order.status === 0 ? order.openRound : order.closeRound }))
+      .filter(order => order.status === 0 || order.status === 2
+        || (order.status === 1 && order.leverage > STANDARD_LEVERAGE))
+      .map(order => {
+        const nextMark = order.markedRound + settings.interval;
+        const mark = order.leverage > STANDARD_LEVERAGE
+          && (order.status === 1 || (order.status === 2 && nextMark < order.closeRound));
+        return { ...order, mark, round: mark ? nextMark : order.status === 0 ? order.openRound : order.closeRound };
+      })
       .filter(order => order.round <= current)
       .sort((l, r) => l.round - r.round || l.key.toBase58().localeCompare(r.key.toBase58()));
     const active = orders.filter(order => current <= quoteDeadline(order.round, settings.interval));
@@ -69,8 +75,16 @@ export function makeKeeper({ connection, program, pool, payer, market, log = con
       try {
         const keys = await quoteKeys(program, pool, order.assets, order.round);
         const data = await connection.getMultipleAccountsInfo(keys);
-        const complete = data.every(info => info && (order.status === 2 || readQuote(info.data).liquid));
-        if (complete && order.status === 0) {
+        const published = data.map(info => info && readQuote(info.data));
+        const times = published.map(quote => quote?.updated ?? 0);
+        const synchronized = order.leverage <= STANDARD_LEVERAGE
+          || Math.max(...times) - Math.min(...times) <= HIGH_LEVERAGE_QUOTE_SKEW;
+        const complete = synchronized && published.every(quote => quote && (order.status !== 0 || quote.liquid));
+        if (order.mark && (complete || current > quoteDeadline(order.round, settings.interval))) {
+          settings = readPool((await connection.getAccountInfo(pool)).data);
+          const ix = settleIx(program, pool, payer.publicKey, order.key, order.owner, settings.tail, keys, true);
+          await send(ensureAta(payer.publicKey, order.owner), ensureAta(payer.publicKey, order.owner, mint), ix);
+        } else if (complete && order.status === 0) {
           await send(activateIx(program, pool, order.key, keys));
         } else if (complete) {
           settings = readPool((await connection.getAccountInfo(pool)).data);

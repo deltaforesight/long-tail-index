@@ -1,6 +1,6 @@
 # Long Tail Index
 
-Build your own index from two to five CoinGecko assets — crypto, tokenized stocks, tokenized ETFs — and trade the whole basket long or short in one position on Solana Devnet.
+Build your own index from two to five CoinGecko assets — crypto, tokenized stocks, tokenized ETFs — and trade the whole basket long or short in one position on Solana Devnet. The BTC + ETH preset supports up to 1,000× with test USDC.
 
 **Live demo: <https://d357o3dngyshg1.cloudfront.net>** — open it, choose Demo wallet, and trade with test USDC. Nothing to install.
 
@@ -8,22 +8,18 @@ Build your own index from two to five CoinGecko assets — crypto, tokenized sto
 
 It is for a trader with a view on a theme rather than a single coin: tokenized chip stocks against Bitcoin, today's top gainers reverting, an AI basket. Most of those assets have no perpetual market. Here an asset needs only a CoinGecko price and $100K of daily volume, because one pool takes the other side of every index and settlement uses CoinGecko's price.
 
-![Web dashboard with Build new index, the active allocation, and the order ticket](docs/screenshots/trade.png)
-
-Web preview using a local test market.
-
 Program [`G7vU3Bzq…LHtUs`](https://explorer.solana.com/address/G7vU3BzqF5PeTmtyNuS6RFb7yn6X2jZpzaaK7cvLHtUs?cluster=devnet) and pool [`7B81GkBh…M29Y`](https://explorer.solana.com/address/7B81GkBhsvuPa1WsnaL6JiTUBForSc49emg3ejBDM29Y?cluster=devnet) are live on Solana Devnet. Everything uses test assets.
 
 ## What a trader does
 
 1. **Build.** Select **Build new index**, choose two to five assets, then select **Next: Set weights**. New selections start with **Equal** weights. Choose **Custom** to enter percentages or **By market cap** when caps are available. Select **Use this index** when the total is 100%.
-2. **Check.** The backtest shows how this exact basket moved over 24 hours to 90 days: return, deepest drawdown, daily volatility, each asset's line, and what the order on the ticket would have made or lost.
-3. **Open.** The ticket states the maximum loss, the profit cap, the price round the entry will use and whether a profit would be paid at once or queued. One signature locks the collateral in an escrow account that belongs to the position.
-4. **Close.** Any later round. The position shows each asset's entry and exit price, its contribution, the index move and the settled amount.
+2. **Check.** The backtest shows how this exact basket moved over 24 hours to 90 days: return, deepest drawdown, daily volatility, each asset's line, and the assets that contributed to the move.
+3. **Open.** Choose a direction, collateral and leverage. Use **BTC + ETH** to try 1,000×. The ticket shows the position size, maximum loss, maximum profit and the next entry round. One signature locks the collateral in an escrow account that belongs to the position.
+4. **Close.** Queue a close once the position opens. The keeper settles it in the first valid two-minute round at or after 15 minutes of holding. Positions above 10× can liquidate before then. **Positions** shows the exit round, realized PnL and any unpaid profit.
 
 A visitor without a wallet extension can use the demo wallet: a burner key kept in the browser and funded with test USDC and SOL by the server's faucet.
 
-Search by name or symbol, or preview an **Example**, **Seeker**, or CoinGecko preset from **Choose assets**. To revise the active allocation, select **Edit** in **Your index**. Closing a draft keeps the active allocation. Share it with **Copy link** on Web or the share button on Android.
+Search by name or symbol, or preview an **Example**, **Seeker**, **BTC + ETH**, or CoinGecko preset from **Choose assets**. To revise the active allocation, select **Edit** in **Your index**. Closing a draft keeps the active allocation. Share it with **Copy link** on Web or the share button on Android.
 
 | Choose assets | Set weights |
 | --- | --- |
@@ -43,8 +39,6 @@ Search by name or symbol, or preview an **Example**, **Seeker**, or CoinGecko pr
 | --- | --- | --- |
 | ![The current index and Build new index button on Android](docs/screenshots/android-index.png) | ![The 100 percent allocation before applying it on Android](docs/screenshots/android-weights.png) | ![The wallet verifying the Android app before connecting](docs/screenshots/android-wallet.png) |
 
-The screenshots come from the [signed APK test against the public server](https://github.com/deltaforesight/long-tail-index/actions/runs/49072238766/job/150960789299). See the [order ticket](docs/screenshots/android-order.png) and [settled position](docs/screenshots/android-settled.png) from the [emulator trade on a local test market](https://github.com/deltaforesight/long-tail-index/actions/runs/49072238766/job/150951673628).
-
 ## Run it
 
 ### The whole stack on your machine
@@ -57,7 +51,7 @@ npm run build:program
 npm run local
 ```
 
-Open http://127.0.0.1:4328, choose **Connect wallet → Demo wallet**, and open a position. Prices are live CoinGecko data and rounds are two minutes apart, so an open and a close take about five minutes. To use a CoinGecko API key, put it in `.env` first (see `.env.example`).
+Open http://127.0.0.1:4328, choose **Connect wallet → Demo wallet**, and open a position. Prices come from CoinGecko on two-minute rounds. A voluntary close settles in the first eligible round after the 15-minute hold. To use a CoinGecko API key, put it in `.env` first (see `.env.example`).
 
 ### The app only, against the Devnet pool
 
@@ -150,7 +144,7 @@ Every price, chart and list in the app comes from CoinGecko. The API key stays o
 | `/search/trending` | The Trending starting point. |
 | `/coins/top_gainers_losers` | The Top gainers and Top losers starting points (paid plans). |
 
-Rounds use only prices CoinGecko updated at or after the round time, and the program rejects anything older. A new position needs every asset to report at least $100,000 of 24h volume; a close needs only a price. Tokenized stocks trade at their own token's market price.
+Rounds use only prices CoinGecko updated at or after the round time, and the program rejects anything older. A new position needs every asset to report at least $100,000 of 24h volume; a close also needs a complete price set. Above 10× the timestamps in a set must fall within 15 seconds of one another. Tokenized stocks trade at their own token's market price.
 
 Requests are cached, shared between visitors and limited per visitor. Discovery calls queue behind the keeper's price calls, and a rate-limited refresh serves the last good data. Without a key the app works within the public rate limit, more slowly.
 
@@ -178,26 +172,25 @@ Positions, claims, price accounts, pool cash and the reward mint are all readabl
 ## Numbers and risk
 
 ```
-index move = Σ weightᵢ × (exitᵢ ÷ entryᵢ − 1)        limited to ±100%
-PnL        = collateral × leverage × side × move      limited to ±collateral
-payout     = 90% of a positive PnL, all of a negative one
+index move = Σ weightᵢ × (exitᵢ ÷ entryᵢ − 1), bounded to ±100%
+raw PnL    = collateral × leverage × side × index move
+profit cap = 90% × max(collateral, 10% of position size)
+profit     = min(90% of positive raw PnL, profit cap)
 ```
 
-- The most a position can lose is its collateral, and there is no liquidation: the result depends only on the entry and exit rounds.
-- Collateral is 1–100 USDC and leverage 1× or 2×. New orders stop while unpaid profit plus the maximum profit of open positions exceeds pool cash by 1,000 USDC. Closing and payouts never stop.
-- If a round has no complete set of fresh prices, an entry is refunded from escrow and a close moves to the next round.
-- A profit is paid from other traders' realized losses, so it can wait in the queue. The ticket says so before signing and the position shows how much is ahead of it.
-- The estimate on screen runs the program's integer arithmetic (`settlePnl` in `chain.mjs`). A test settles sixteen positions on the compiled program and requires the two to match to the last unit.
-
-This is a Devnet prototype: the oracle is one trusted key, and the profit share, reward rates and limits are demo values.
+- Collateral is 1–100 test USDC. Every eligible basket supports up to 10×. Above 10×, every leg must be BTC, ETH or SOL.
+- With 10 test USDC at 1,000×, a 1% favorable move earns 90 test USDC before the payout queue. The maximum profit is 900 test USDC and the maximum loss is 10. The pool reserves the full 900 before accepting the order.
+- Above 10×, the first valid two-minute mark with a raw loss of at least half the collateral liquidates the position and transfers its collateral to the pool. At 1,000×, that mark is a 0.05% adverse index move. Liquidation can occur during the 15-minute hold. The program processes marks in order, and skips a missing or unsynchronized round after its deadline.
+- The pool starts without cash. It pays profits in settlement order as losing trades add funds. New orders stop if unpaid profit plus reserved maximum payouts exceeds pool cash by more than 1,000 test USDC. Close and repayment remain available.
+- The Devnet oracle uses a trusted signer and CoinGecko observations. A move between two valid rounds can go unobserved. The ticket's live estimate uses the same integer arithmetic as settlement and historical charts show the index's performance.
 
 ## Verification
 
 | Command | What it checks |
 | --- | --- |
 | `npm test` | Instruction encoding and size, CoinGecko parsing, caching and rate-limit handling, index and payoff math, faucet and request limits. |
-| `npm run test:chain` | The compiled program in LiteSVM with synthetic prices: zero-seed trading, FIFO partial payments, reward minting, staking, refunds, replay protection, and the estimate matching settlement. |
-| `npm run test:browser` | With `npm run local` running: Chrome builds an index, opens and closes a position with a wallet adapter, then tries the demo wallet and a CoinGecko ranking. Takes several minutes. |
+| `npm run test:chain` | The compiled program in LiteSVM with synthetic prices: zero-seed trading, FIFO partial payments, reward minting, staking, refunds, replay protection, the 15-minute hold, 1,000× settlement and liquidation, and the estimate matching settlement. |
+| `npm run test:browser` | With `npm run local` running: Chrome builds an index, opens and closes a position with a wallet adapter, then tries the demo wallet and a CoinGecko ranking. Allow about 20 minutes to exercise the full holding period. |
 | `node --env-file=.local/validator/local.env scripts/smoke.mjs` | With `npm run local` running: a five-asset order through open, close and settlement at live prices. |
 
 CI runs the unit tests, builds the app and both program binaries, and replays a two-trader FIFO scenario on a local validator, where it also compares the estimate with the settled amounts. `npm run test:chain` runs on macOS and arm64 Linux; LiteSVM aborts at startup on x86-64 Linux, which is why CI uses the validator instead.

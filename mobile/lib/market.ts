@@ -4,7 +4,16 @@ import { isIndexReady } from '@/shared/index-math'
 import { useAssetDetails, useQuotes, useView } from '@/lib/queries'
 import { useStore } from '@/lib/store'
 import { useWallet } from '@/lib/wallet'
-import { MARGIN_MAX, MARGIN_MIN, MAX_EXPOSURE, fixedUnits, maxProfit, rawPrice, settlePnl } from '@/shared/chain'
+import {
+  MARGIN_MAX,
+  MARGIN_MIN,
+  MAX_EXPOSURE,
+  eligibleLeverage,
+  fixedUnits,
+  maxProfit,
+  rawPrice,
+  settlePnl,
+} from '@/shared/chain'
 
 // Lamports an order needs: rent for the position (4,788,480) and its escrow (2,039,280), the fee,
 // and the minimum the wallet itself must keep (890,880).
@@ -49,6 +58,7 @@ export function orderIssue({
   legs,
   quotes,
   margin,
+  leverage,
   view,
   connected,
   time,
@@ -56,6 +66,7 @@ export function orderIssue({
   legs: Leg[]
   quotes: Quotes
   margin: bigint
+  leverage: number
   view: View | undefined
   connected: boolean
   time: number
@@ -66,8 +77,12 @@ export function orderIssue({
   if (thin) return `${thin.symbol} is under $100K volume`
   if (!legs.every((leg) => readyQuote(quotes[leg.id], time))) return 'Waiting for CoinGecko prices'
   if (margin < MARGIN_MIN || margin > MARGIN_MAX) return 'Enter 1–100 USDC'
+  if (!eligibleLeverage(leverage, legs)) return 'Use a BTC, ETH or SOL basket above 10×'
   if (!view || !connected) return ''
-  if (BigInt(view.pool.owed) + BigInt(view.pool.commitment) + maxProfit(margin) - BigInt(view.cash) > MAX_EXPOSURE) {
+  if (
+    BigInt(view.pool.owed) + BigInt(view.pool.commitment) + maxProfit(margin, leverage) - BigInt(view.cash) >
+    MAX_EXPOSURE
+  ) {
     return 'Pool is at its exposure cap'
   }
   if (BigInt(view.units) < margin) return 'Not enough test USDC'
@@ -87,6 +102,7 @@ export function estimate(position: Position, quotes: Quotes) {
     margin: position.margin,
     leverage: position.leverage,
     long: position.long,
+    extended: position.extended,
   })
 }
 

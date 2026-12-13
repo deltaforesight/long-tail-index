@@ -220,6 +220,7 @@ legend { margin-bottom: 7px; }
 .amount-field span { font-size: 12px; color: var(--muted); font-weight: 720; }
 .amount-actions { display: flex; gap: 6px; margin-top: 7px; }
 .amount-actions .chip { min-width: 40px; border-radius: 7px; }
+.leverage-options { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .leverage-options label > span { min-height: 28px; }
 .risk { margin: 16px 0 14px; padding: 12px 12px 4px; border: 1px solid var(--line); border-radius: 12px; background: #101017a6; }
 .payoff { margin: 8px 0 2px; }
@@ -464,3 +465,5 @@ dialog::backdrop { background: #0a0810c4; backdrop-filter: blur(3px); }
   .top-actions .wallet-button { padding-inline: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
+
+.status-badge[data-status="5"] { color: var(--rose); }

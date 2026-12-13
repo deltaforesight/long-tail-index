@@ -5,7 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { PublicKey } from '@solana/web3.js';
 import { AccountLayout, MintLayout } from '@solana/spl-token';
 import { ata, claimKey, LIQUIDITY_MIN, MARGIN_MAX, MARGIN_MIN, MAX_EXPOSURE, NO_CLAIM, poolKey, PRESET, PROFIT_SHARE,
-  QUOTE_WINDOW, readClaim, readPool, readStake, rewardKey, stakeKey, SUPPLY_UNIT, REWARD_SCALE } from './chain.mjs';
+  QUOTE_WINDOW, MAX_LEVERAGE, STANDARD_LEVERAGE, HIGH_LEVERAGE_ASSETS, MIN_HOLD_SECONDS, readClaim, readPool, readStake, rewardKey, stakeKey, SUPPLY_UNIT, REWARD_SCALE } from './chain.mjs';
 import { chainConfig, readKeypair } from './runtime.mjs';
 import { coingecko, cacheAsync } from './market.mjs';
 import { fetchPositions, makeKeeper } from './keeper.mjs';
@@ -191,7 +191,8 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/healthz') return json(req, res, {ok:true, keeper:keeper?.status().lastTick ?? null});
     if (url.pathname === '/api/config') return json(req, res, {program, pool, mint, local, preset:PRESET, themes:market.themes,
       faucet:faucet?.offer ?? null, limits:{marginMin:MARGIN_MIN, marginMax:MARGIN_MAX, exposure:MAX_EXPOSURE,
-        profitShare:PROFIT_SHARE, liquidity:LIQUIDITY_MIN, quoteWindow:QUOTE_WINDOW}});
+        profitShare:PROFIT_SHARE, liquidity:LIQUIDITY_MIN, quoteWindow:QUOTE_WINDOW,
+        maxLeverage:MAX_LEVERAGE, standardLeverage:STANDARD_LEVERAGE, highLeverageAssets:HIGH_LEVERAGE_ASSETS, minHoldSeconds:MIN_HOLD_SECONDS}});
     if (url.pathname === '/api/search') return json(req, res, await search(url.searchParams.get('q') ?? ''));
     if (url.pathname === '/api/prices') return json(req, res, await prices(idList(url.searchParams.get('ids'))));
     if (url.pathname === '/api/assets') return json(req, res, await assets(idList(url.searchParams.get('ids'))));

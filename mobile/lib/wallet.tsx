@@ -21,9 +21,10 @@ export function WalletProvider({ children }: PropsWithChildren) {
 export function useWallet(): Wallet {
   const { account, connect, disconnect, signTransaction, signAndSendTransaction } = useMobileWallet()
   return {
-    address: account?.address,
+    // The wallet SDK's cache rehydrates publicKey as a PublicKey; address is stored as a string.
+    address: account?.publicKey,
     label: account?.label,
-    connect: async () => (await connect()).address,
+    connect: async () => (await connect()).publicKey,
     disconnect,
     sign: (transaction: Transaction) => signTransaction(transaction),
     signAndSend: (transaction: Transaction, minContextSlot: number) =>

@@ -2,6 +2,10 @@
 
 Build your own index from any two to five assets CoinGecko prices — crypto, tokenized stocks, tokenized ETFs — and trade the whole basket long or short in one position on Solana Devnet.
 
+**Live demo: <https://d357o3dngyshg1.cloudfront.net>** — open it, choose Demo wallet, and trade with test USDC. Nothing to install.
+
+**Android app: [install the APK](https://github.com/deltaforesight/long-tail-index/releases/latest/download/long-tail-index.apk)** — for a Solana Seeker or any Android phone with a Mobile Wallet Adapter wallet. Demo video and screens are under [The Android app](#the-android-app).
+
 It is for a trader with a view on a theme rather than a single coin: tokenized chip stocks against Bitcoin, today's top gainers reverting, an AI basket. Most of those assets have no perpetual market. Here an asset needs only a CoinGecko price and $100K of daily volume, because one pool takes the other side of every index and settlement uses CoinGecko's price.
 
 ![Index builder, backtest and order ticket](docs/screenshots/trade.png)
@@ -78,7 +82,7 @@ npm start
 
 The Devnet binary is sBPF v3, built with platform-tools v1.57; deploying it needs a CLI that supports sBPF v3 (Anza Solana CLI 4.5.0-rc.1 was used). The pool starts with zero USDC.
 
-To host it, the `Dockerfile` runs the same process. Give it the variables from `.env.example`; a keypair variable accepts the key file's JSON array in place of a path. Setting `FAUCET_KEYPAIR` to a wallet that holds Devnet SOL and USDC turns on the demo wallet. The server batches its reads and confirms transactions by polling, so the public Devnet endpoint carries a demo; point `RPC_URL` at a dedicated endpoint for more traffic. Behind a reverse proxy, set `TRUST_PROXY` to the number of proxies so the request and faucet limits count each visitor.
+To host it, the `Dockerfile` runs the same process. `deploy/aws/` holds the setup behind the live demo: one small EC2 instance that builds the `Dockerfile`, with CloudFront for HTTPS. Give it the variables from `.env.example`; a keypair variable accepts the key file's JSON array in place of a path. Setting `FAUCET_KEYPAIR` to a wallet that holds Devnet SOL and USDC turns on the demo wallet. The server batches its reads and confirms transactions by polling, so the public Devnet endpoint carries a demo; point `RPC_URL` at a dedicated endpoint for more traffic. Behind a reverse proxy, set `TRUST_PROXY` to the number of proxies so the request and faucet limits count each visitor.
 
 ### The Android app
 

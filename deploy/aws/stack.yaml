@@ -1,0 +1,227 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Long Tail Index demo, environment "solana-index". One small instance runs the Dockerfile; CloudFront gives it HTTPS.
+
+Parameters:
+  CloudFrontPrefixList:
+    Type: String
+    Description: Id of the managed prefix list com.amazonaws.global.cloudfront.origin-facing in this region (deploy.sh looks it up).
+  OperatorUser:
+    Type: String
+    Description: IAM user allowed to assume the operator role, with MFA.
+  ImageId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+
+Resources:
+  Network:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.71.0.0/24
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{Key: Name, Value: solana-index}]
+  Subnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Network
+      CidrBlock: 10.71.0.0/26
+      AvailabilityZone: !Select [0, !GetAZs '']
+      # The first boot installs Docker before the fixed address below is attached.
+      MapPublicIpOnLaunch: true
+  Gateway:
+    Type: AWS::EC2::InternetGateway
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: {VpcId: !Ref Network, InternetGatewayId: !Ref Gateway}
+  Routes:
+    Type: AWS::EC2::RouteTable
+    Properties: {VpcId: !Ref Network}
+  DefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties: {RouteTableId: !Ref Routes, DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref Gateway}
+  SubnetRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref Subnet, RouteTableId: !Ref Routes}
+
+  # Only CloudFront reaches the app. There is no SSH; shell access is Systems Manager Session Manager.
+  Firewall:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Long Tail Index app, reachable from CloudFront only
+      VpcId: !Ref Network
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 8080, ToPort: 8080, SourcePrefixListId: !Ref CloudFrontPrefixList}
+
+  Releases:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    Properties:
+      PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
+      LifecycleConfiguration:
+        Rules: [{Id: expire, Status: Enabled, ExpirationInDays: 30}]
+
+  HostRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: SolanaIndexHost
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: sts:AssumeRole}]
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore]
+      Policies:
+        - PolicyName: release-and-settings
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - {Effect: Allow, Action: s3:GetObject, Resource: !Sub '${Releases.Arn}/*'}
+              - Effect: Allow
+                Action: ssm:GetParametersByPath
+                Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/solana-index
+  HostProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: {Roles: [!Ref HostRole]}
+
+  # Day-to-day access: ship a release, change settings, open a shell, restart. It cannot change the stack,
+  # IAM or anything outside this environment; those stay with whoever created the stack.
+  OperatorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: SolanaIndexOperator
+      MaxSessionDuration: 43200
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !Sub 'arn:aws:iam::${AWS::AccountId}:user/${OperatorUser}'}
+            Action: sts:AssumeRole
+            Condition: {Bool: {'aws:MultiFactorAuthPresent': 'true'}}
+      Policies:
+        - PolicyName: operate
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - {Effect: Allow, Action: [s3:GetObject, s3:PutObject], Resource: !Sub '${Releases.Arn}/*'}
+              - {Effect: Allow, Action: s3:ListBucket, Resource: !GetAtt Releases.Arn}
+              - Effect: Allow
+                Action: [ssm:PutParameter, ssm:GetParameter, ssm:GetParametersByPath, ssm:DeleteParameter]
+                Resource:
+                  - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/solana-index
+                  - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/solana-index/*
+              - Effect: Allow
+                Action: [ssm:SendCommand, ssm:StartSession]
+                Resource: !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/*
+                Condition: {StringEquals: {'ssm:resourceTag/Project': solana-index}}
+              - Effect: Allow
+                Action: [ssm:SendCommand, ssm:StartSession]
+                Resource:
+                  - !Sub arn:aws:ssm:${AWS::Region}::document/AWS-RunShellScript
+                  - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:document/SSM-SessionManagerRunShell
+              - Effect: Allow
+                Action: [ssm:TerminateSession, ssm:ResumeSession]
+                Resource: !Sub 'arn:aws:ssm:*:${AWS::AccountId}:session/${!aws:userid}-*'
+              - Effect: Allow
+                Action: [ec2:StartInstances, ec2:StopInstances, ec2:RebootInstances]
+                Resource: !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/*
+                Condition: {StringEquals: {'aws:ResourceTag/Project': solana-index}}
+              - {Effect: Allow, Action: cloudfront:CreateInvalidation, Resource: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${Site}'}
+              - Effect: Allow
+                Action:
+                  - ssm:GetCommandInvocation
+                  - ssm:ListCommandInvocations
+                  - ssm:DescribeInstanceInformation
+                  - ssm:DescribeParameters
+                  - ec2:DescribeInstances
+                  - ec2:DescribeInstanceStatus
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeStackResources
+                  - cloudfront:GetDistribution
+                  - cloudwatch:GetMetricData
+                  - ce:GetCostAndUsage
+                Resource: '*'
+
+  Address:
+    Type: AWS::EC2::EIP
+    DependsOn: GatewayAttachment
+    Properties: {Domain: vpc}
+  Host:
+    Type: AWS::EC2::Instance
+    DependsOn: [DefaultRoute, SubnetRoutes]
+    Properties:
+      ImageId: !Ref ImageId
+      InstanceType: t4g.micro
+      # standard: when CPU credits run out the instance slows down instead of billing for more.
+      CreditSpecification: {CPUCredits: standard}
+      IamInstanceProfile: !Ref HostProfile
+      SubnetId: !Ref Subnet
+      SecurityGroupIds: [!Ref Firewall]
+      MetadataOptions: {HttpTokens: required, HttpPutResponseHopLimit: 1}
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: {VolumeSize: 10, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true}
+      Tags: [{Key: Name, Value: solana-index}, {Key: Project, Value: solana-index}]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euo pipefail
+          dnf install -y docker
+          fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+          echo '/swapfile none swap sw 0 0' >> /etc/fstab
+          mkdir -p /etc/docker
+          echo '{"log-driver":"json-file","log-opts":{"max-size":"10m","max-file":"3"}}' > /etc/docker/daemon.json
+          systemctl enable --now docker
+          cat > /usr/local/bin/solana-index-deploy <<'SCRIPT'
+          #!/bin/bash
+          # Builds the release archive named by $1 and replaces the running container with it.
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          aws s3 cp "s3://${Releases}/$1" "$work/release.tgz" --only-show-errors
+          mkdir "$work/source" && tar -xzf "$work/release.tgz" -C "$work/source"
+          docker build --quiet --tag solana-index:next "$work/source"
+          aws ssm get-parameters-by-path --region ${AWS::Region} --path /solana-index --with-decryption \
+            --query 'Parameters[].[Name,Value]' --output text | sed 's|^/solana-index/||; s|\t|=|' > /etc/solana-index.env
+          docker rm --force solana-index 2>/dev/null || true
+          docker tag solana-index:next solana-index:live
+          docker run --detach --name solana-index --restart unless-stopped --memory 600m \
+            --publish 8080:8080 --env-file /etc/solana-index.env --env TRUST_PROXY=1 solana-index:live
+          docker image prune --force >/dev/null
+          SCRIPT
+          chmod 700 /usr/local/bin/solana-index-deploy
+
+  AddressAttachment:
+    Type: AWS::EC2::EIPAssociation
+    Properties: {AllocationId: !GetAtt Address.AllocationId, InstanceId: !Ref Host}
+
+  Site:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: Long Tail Index demo, environment "solana-index"
+        HttpVersion: http2and3
+        PriceClass: PriceClass_All
+        Origins:
+          - Id: host
+            DomainName: !Sub
+              - ec2-${Dashed}.${AWS::Region}.compute.amazonaws.com
+              - Dashed: !Join ['-', !Split ['.', !GetAtt Address.PublicIp]]
+            CustomOriginConfig: {OriginProtocolPolicy: http-only, HTTPPort: 8080, OriginReadTimeout: 30}
+        DefaultCacheBehavior:
+          TargetOriginId: host
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          Compress: true
+          # Managed policies: CachingDisabled, and AllViewerExceptHostHeader so the app sees the visitor's address.
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+
+Outputs:
+  Url:
+    Value: !Sub https://${Site.DomainName}
+  Instance:
+    Value: !Ref Host
+  ReleaseBucket:
+    Value: !Ref Releases

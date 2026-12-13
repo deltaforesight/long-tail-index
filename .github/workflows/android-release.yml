@@ -1,21 +1,6 @@
-name: Android app
-# Builds the Seeker / Android app and proves it end to end on an emulator: the release APK, the Mobile
-# Wallet Adapter test wallet, a local validator with the program, and the server with its keeper.
-# With a public server address it then builds the APK for phones, signs it and runs it against that server.
-# It runs for changes to the app and to the code the app bundles. The server and the program have their
-# own checks in check.yml; start this one by hand after a change there that the phone would notice.
+name: Android release
+# Run the emulator trade and, when a public server is configured, build, sign and verify the phone APK.
 on:
-  push:
-    # Branches only: a release tag points at a commit that has already run.
-    branches: ['**']
-    paths:
-      - 'mobile/**'
-      - '!mobile/store/**'
-      - 'chain.mjs'
-      - 'index-math.mjs'
-      - 'web/format.mjs'
-      - '.github/workflows/android.yml'
-      - '.github/actions/emulator-run/**'
   workflow_dispatch:
     inputs:
       api_url:

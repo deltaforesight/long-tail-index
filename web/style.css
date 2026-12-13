@@ -107,7 +107,7 @@ h3 { font-size: 12px; font-weight: 680; color: var(--muted); }
 /* Allocation and asset table */
 .allocation { margin: 0 20px 6px; }
 .allocation-bar { height: 30px; width: 100%; border-radius: 8px; overflow: hidden; display: flex; gap: 2px; background: var(--track); }
-.allocation-segment { border: 0; padding: 0 4px; min-width: 0; overflow: hidden; white-space: nowrap; color: #15121f; background: var(--asset-color); font-size: 10.5px; font-weight: 800; letter-spacing: -.01em; }
+.allocation-segment { display: flex; justify-content: center; align-items: center; gap: 3px; border: 0; padding: 0 4px; min-width: 0; overflow: hidden; white-space: nowrap; color: #15121f; background: var(--asset-color); font-size: 10.5px; font-weight: 800; letter-spacing: -.01em; }
 .allocation-segment:focus-visible { outline-offset: -3px; outline-color: #201b30; }
 .allocation-gap { background: repeating-linear-gradient(135deg, transparent 0 5px, #ffffff0d 5px 10px); }
 .allocation-tools { display: flex; justify-content: space-between; gap: 8px 14px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
@@ -443,6 +443,9 @@ dialog::backdrop { background: #0a0810c4; backdrop-filter: blur(3px); }
   .queue-row small { display: none; }
   .toasts { left: 16px; justify-items: stretch; }
   .toast { max-width: none; }
+  .basket .panel-header { display: grid; grid-template-columns: 1fr auto; }
+  .index-actions { display: contents; }
+  #build-index { grid-column: 1 / -1; grid-row: 1; min-height: 42px; }
   .allocation-share { display: none; }
 
 }

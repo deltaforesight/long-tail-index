@@ -376,6 +376,7 @@ function openIndexBuilder(edit = false) {
   weightInputs = weightMap(initial);
   weightMode = hasEqualWeights(initial) ? 'equal' : 'custom';
   $('query').value = '';
+  renderPickerThemes();
   assetDialog.showModal();
   setBuilderStage(false);
   void showTheme('');
@@ -411,7 +412,7 @@ function renderBuilderWeights() {
   $('builder-equal').setAttribute('aria-pressed', String(!custom));
   $('builder-custom').setAttribute('aria-pressed', String(custom));
   $('builder-weight-list').replaceChildren(...draftLegs().map((leg, i) => {
-    const row = assetIdentity(leg, el('div', '', 'builder-weight-row'), colors[i]);
+    const row = assetIdentity(leg, el('div', '', 'asset-identity builder-weight-row'), colors[i]);
     const weight = el('span', '', 'builder-weight-field');
     if (custom) {
       const input = el('input');

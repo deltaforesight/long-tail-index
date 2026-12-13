@@ -61,6 +61,20 @@ appId: com.deltaforesight.longtailindex
     timeout: 60000
 - takeScreenshot: 03b-wallet-connected
 
+# A fresh process must restore the authorized public key before it can show balances or sign.
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible: 'Your index'
+    timeout: 60000
+- tapOn:
+    id: 'tab-wallet'
+- extendedWaitUntil:
+    visible:
+      id: 'wallet-address'
+    timeout: 60000
+
 # Everything that spends test funds. Each run funds a new wallet from the server's faucet.
 - runFlow:
     when:

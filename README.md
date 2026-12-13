@@ -6,8 +6,6 @@ Build your own index from two to five CoinGecko assets — crypto, tokenized sto
 
 **Android app:** [Install the published APK](https://github.com/deltaforesight/long-tail-index/releases/latest/download/long-tail-index.apk) on a Solana Seeker or an Android phone with a Mobile Wallet Adapter wallet.
 
-The public demo and published APK still use the earlier builder. To try the guided builder shown below, [run Web locally](#the-whole-stack-on-your-machine) or [download the signed Android test build](#the-android-app).
-
 It is for a trader with a view on a theme rather than a single coin: tokenized chip stocks against Bitcoin, today's top gainers reverting, an AI basket. Most of those assets have no perpetual market. Here an asset needs only a CoinGecko price and $100K of daily volume, because one pool takes the other side of every index and settlement uses CoinGecko's price.
 
 ![Web dashboard with Build new index, the active allocation, and the order ticket](docs/screenshots/trade.png)
@@ -31,13 +29,11 @@ Search by name or symbol, or preview an **Example**, **Seeker**, or CoinGecko pr
 | --- | --- |
 | ![Two selected assets and the Next: Set weights button](docs/screenshots/picker.png) | ![Equal weights totaling 100 percent and the Use this index button](docs/screenshots/weights.png) |
 
-[See an earlier example of a settled Web position](docs/screenshots/settled.png).
-
 ## The Android app
 
 `mobile/` is a native Android app for the Solana Seeker and for any Android phone with a Mobile Wallet Adapter wallet. It does what the web app does (build an index, backtest it, open and close positions, follow the pool, stake rewards) and signs with the wallet on the phone.
 
-[Download the signed Android test build](https://github.com/deltaforesight/long-tail-index/actions/runs/49072238766/artifacts/16659932221) to try the guided builder. Extract `long-tail-index.apk` from the archive. It supports Android 7.0 or later, with arm64 for phones and x86_64 for emulators.
+[Download the signed APK](https://github.com/deltaforesight/long-tail-index/releases/latest/download/long-tail-index.apk) for Android 7.0 or later. It includes arm64 for phones and x86_64 for emulators.
 
 1. Set up a Mobile Wallet Adapter wallet that supports Solana Devnet. The emulator tests use [Solana Mobile’s Fake Wallet](https://github.com/solana-mobile/mobile-wallet-adapter), a separate test app.
 2. Open Long Tail Index, choose **Wallet → Connect wallet**, and approve the connection in the wallet. Use **Get test funds** for Devnet SOL and test USDC.
@@ -47,9 +43,7 @@ Search by name or symbol, or preview an **Example**, **Seeker**, or CoinGecko pr
 | --- | --- | --- |
 | ![The current index and Build new index button on Android](docs/screenshots/android-index.png) | ![The 100 percent allocation before applying it on Android](docs/screenshots/android-weights.png) | ![The wallet verifying the Android app before connecting](docs/screenshots/android-wallet.png) |
 
-The screenshots come from the [signed APK test against the public server](https://github.com/deltaforesight/long-tail-index/actions/runs/49072238766/job/150960789299). A separate [emulator run against a local validator](https://github.com/deltaforesight/long-tail-index/actions/runs/49072238766/job/150951673628) signed, opened, and settled a test position.
-
-[Watch the earlier Devnet demo](https://youtu.be/t74rQffvaGc) (2 min 16 s) to see the [order ticket](docs/screenshots/android-order.png) and [final settlement](docs/screenshots/android-settled.png). Its [position account](https://explorer.solana.com/address/AoL3z8hQut5DFXnsf2CyJvw52Nipu7Novx5Wj5cAjcfq?cluster=devnet) records that trade.
+The screenshots come from the [signed APK test against the public server](https://github.com/deltaforesight/long-tail-index/actions/runs/49072238766/job/150960789299). See the [order ticket](docs/screenshots/android-order.png) and [settled position](docs/screenshots/android-settled.png) from the [emulator trade on a local test market](https://github.com/deltaforesight/long-tail-index/actions/runs/49072238766/job/150951673628).
 
 ## Run it
 
@@ -170,10 +164,6 @@ A native Rust program (`program/src/lib.rs`) holds all funds and does all the ac
 - **Zero-seed pool.** The pool starts empty. Losses pay the oldest claim first, and a loss mints reward tokens to the trader who took it: one per USDC, two for the part that repays waiting winners. Stakers share up to 20% of realized losses in USDC, paid out when no claim is waiting and the pool still covers the maximum profit of open positions.
 
 Positions, claims, price accounts, pool cash and the reward mint are all readable in Solana Explorer.
-
-The settled short shown earlier and the long below are one index traded from both sides, in the same two rounds, on Devnet ([short](https://explorer.solana.com/address/9tXBmrMbP9tug9baRhJDV7s9RxekcxgKUVkpnMnnGtUZ?cluster=devnet), [long](https://explorer.solana.com/address/ApautSPsej23qHc6KXhg3Vp15qsquKxKXNy5ovbFDReY?cluster=devnet)). The index fell 0.042%. The long lost 0.000833 USDC, which paid the short's 0.000749 USDC profit and left the rest in the pool. The long received 0.001365 reward tokens: one per USDC lost, and one more per USDC that repaid the part of the short's profit the pool could not pay at once.
-
-![The same index from the losing side, with the reward tokens it minted](docs/screenshots/settled-loss.png)
 
 ## How Solana Mobile is used
 

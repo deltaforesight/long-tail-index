@@ -29,11 +29,15 @@ A visitor without a wallet extension can use the demo wallet: a burner key kept 
 
 `mobile/` is a native Android app for the Solana Seeker and for any Android phone with a Mobile Wallet Adapter wallet. It does what the web app does (build an index, backtest it, open and close positions, follow the pool, stake rewards) and signs with the wallet on the phone.
 
-| Build an index | Backtest it | Order | Settled |
-| --- | --- | --- | --- |
-| ![The index builder on Android](docs/screenshots/android-index.png) | ![The backtest on Android](docs/screenshots/android-backtest.png) | ![The order ticket on Android](docs/screenshots/android-order.png) | ![A settled position on Android](docs/screenshots/android-settled.png) |
+**[Install the APK](https://github.com/deltaforesight/long-tail-index/releases/latest/download/long-tail-index.apk)** (Android 7.0 or later, arm64). It trades on Devnet through the live server, and **Wallet → Get test funds** sends the test USDC and SOL for a first trade.
 
-These screens come from the emulator run in CI, which trades on a local validator against a synthetic market.
+**[Watch the demo](https://youtu.be/t74rQffvaGc)** (2 min 16 s): the app builds an index, connects through Mobile Wallet Adapter, and opens and settles a position on Devnet.
+
+| Build an index | Connect | Order | Settled |
+| --- | --- | --- | --- |
+| ![The index builder on Android](docs/screenshots/android-index.png) | ![The wallet verifying the app before it connects](docs/screenshots/android-wallet.png) | ![The order ticket on Android](docs/screenshots/android-order.png) | ![A settled position on Android](docs/screenshots/android-settled.png) |
+
+These screens are one run of that APK on an emulator in CI, at live prices: the Mobile Wallet Adapter test wallet verifies the app, and a long opens and settles on Devnet ([position](https://explorer.solana.com/address/AoL3z8hQut5DFXnsf2CyJvw52Nipu7Novx5Wj5cAjcfq?cluster=devnet)).
 
 ## Run it
 
@@ -138,6 +142,7 @@ The settled short shown earlier and the long below are one index traded from bot
 - **Seeker.** The Wallet tab shows the wallet's `.skr` name and whether it holds a Seeker Genesis Token. The server reads both from Solana mainnet with `@solana-mobile/skr-domain` and `@solana-mobile/skr-genesis-token` (`seeker.mjs`). The **Seeker** starting point builds an index around SKR.
 - **What a phone adds.** A notification when the price round of an order or a close arrives, haptics on fills and settlements, dragging across the backtest to read any hour, sharing an index as a QR code and scanning one with the camera, and `longtail://` links that open the app on an index.
 - **No key in the APK.** The app holds one setting, the server's address. The CoinGecko key and the RPC endpoint stay on the server.
+- **dApp Store.** The release APK is signed with a key used for nothing else, and the listing (name, descriptions, icon, banner, previews) is in `mobile/store/`.
 
 CI builds the release APK and runs it on an emulator with the Mobile Wallet Adapter test wallet, a local validator, the program and the keeper: connect, get test funds, open a long, see it fill at the next round, close it, see it settle, load an index from a link and stake the reward tokens (`mobile/e2e`, `.github/workflows/android.yml`). Given the public server's address, the same workflow builds the APK for phones, signs it and runs it against that server on Devnet, where the wallet verifies the app's signature against the server's `/.well-known/assetlinks.json`. That run stops before the faucet; the trade on Devnet is a manual run, because each one funds a new wallet from the server's test funds.
 
@@ -170,4 +175,4 @@ CI runs the unit tests, builds the app and both program binaries, and replays a 
 
 ## Built during the hackathon
 
-Everything in this repository was written for [Long Tail: Trading & Financial Markets with CoinGecko Data](https://superteam.fun/earn/listing/long-tail-trading-and-financial-markets-with-coingecko-data); the first commit is dated 8 December 2026. The original requirements are in [docs/requirements.md](docs/requirements.md) (Japanese), and the Devnet deployment log is in [issue #1](https://github.com/deltaforesight/long-tail-index/issues/1).
+Everything in this repository was written for [Long Tail: Seeker Mobile Apps with Coingecko Data](https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data); the first commit is dated 8 December 2026. The original requirements are in [docs/requirements.md](docs/requirements.md) (Japanese), and the Devnet deployment log is in [issue #1](https://github.com/deltaforesight/long-tail-index/issues/1).

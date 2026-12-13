@@ -6,8 +6,11 @@ name: Android app
 # own checks in check.yml; start this one by hand after a change there that the phone would notice.
 on:
   push:
+    # Branches only: a release tag points at a commit that has already run.
+    branches: ['**']
     paths:
       - 'mobile/**'
+      - '!mobile/store/**'
       - 'chain.mjs'
       - 'index-math.mjs'
       - 'web/format.mjs'
@@ -201,7 +204,7 @@ jobs:
         run: |
           tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           built="$RUNNER_TEMP/long-tail-index-debug-key.apk"
-          "$tools/aapt2" dump badging "$built" | grep -E "^package|sdkVersion|native-code|uses-permission"
+          "$tools/aapt2" dump badging "$built" | grep -iE "^package|sdkversion|native-code|uses-permission"
           "$tools/apksigner" verify --print-certs "$built"
           if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
             echo '::warning title=No APK to hand out::The signing key is not configured (ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD).'
